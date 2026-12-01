@@ -38,7 +38,8 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Excluir injetora'),
         content: Text(
-            'Tem certeza que deseja excluir "${injetora.nome}"?\n\nTodos os modelos vinculados e parâmetros também serão removidos.'),
+          'Tem certeza que deseja excluir "${injetora.nome}"?\n\nTodos os modelos vinculados e parâmetros também serão removidos.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -71,6 +72,38 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
     return Column(
       children: [
         if (_msgSucesso != null) MensagemConfirmacao(mensagem: _msgSucesso!),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Equipamentos',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Máquinas cadastradas na produção',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Chip(
+                avatar: const Icon(Icons.factory_outlined, size: 17),
+                label: Text('${_injetoras.length}'),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: _injetoras.isEmpty
               ? const Center(
@@ -80,8 +113,10 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
                       Icon(Icons.factory, size: 64, color: Colors.grey),
                       SizedBox(height: 16),
                       Text('Nenhuma injetora cadastrada'),
-                      Text('Toque em "+" para adicionar',
-                          style: TextStyle(color: Colors.grey)),
+                      Text(
+                        'Toque em "+" para adicionar',
+                        style: TextStyle(color: Colors.grey),
+                      ),
                     ],
                   ),
                 )
@@ -103,15 +138,24 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
       future: DbService.instance.contarModelosPorInjetora(inv.id!),
       builder: (context, snapshot) {
         final qtdModelos = snapshot.data ?? 0;
+        final cores = Theme.of(context).colorScheme;
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
-            leading: const CircleAvatar(
-              child: Icon(Icons.factory),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
+            leading: CircleAvatar(
+              backgroundColor: cores.primaryContainer,
+              foregroundColor: cores.onPrimaryContainer,
+              child: const Icon(Icons.factory_outlined),
             ),
             title: Text(
               inv.nome,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,8 +168,10 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
                   children: [
                     const Icon(Icons.checkroom, size: 16, color: Colors.grey),
                     const SizedBox(width: 6),
-                    Text('$qtdModelos modelo(s) vinculado(s)',
-                        style: const TextStyle(color: Colors.grey)),
+                    Text(
+                      '$qtdModelos modelo(s) vinculado(s)',
+                      style: const TextStyle(color: Colors.grey),
+                    ),
                   ],
                 ),
               ],

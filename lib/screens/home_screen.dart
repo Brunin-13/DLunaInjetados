@@ -430,6 +430,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 selectedIndex: _indiceAtual,
                 titulos: _titulos,
                 icones: _icones,
+                compacto: false,
                 onDestinationSelected: (indice) {
                   _selecionarAba(indice);
                   Navigator.of(context).pop();
@@ -530,6 +531,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 selectedIndex: _indiceAtual,
                 titulos: _titulos,
                 icones: _icones,
+                compacto: true,
                 onDestinationSelected: _selecionarAba,
               ),
             ),
@@ -574,12 +576,14 @@ class _MenuNavegacao extends StatelessWidget {
   final int selectedIndex;
   final List<String> titulos;
   final List<IconData> icones;
+  final bool compacto;
   final ValueChanged<int> onDestinationSelected;
 
   const _MenuNavegacao({
     required this.selectedIndex,
     required this.titulos,
     required this.icones,
+    required this.compacto,
     required this.onDestinationSelected,
   });
 
@@ -595,29 +599,89 @@ class _MenuNavegacao extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 16, 20),
+          Container(
+            margin: EdgeInsets.fromLTRB(
+              compacto ? 16 : 12,
+              12,
+              compacto ? 16 : 12,
+              16,
+            ),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.secondary,
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
             child: Row(
               children: [
-                Icon(
-                  Icons.factory_outlined,
-                  size: 30,
-                  color: Theme.of(context).colorScheme.primary,
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: const Icon(
+                    Icons.factory_outlined,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  'DLuna Calçados',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'DLUNA',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.3,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'CONTROLE DE PRODUÇÃO',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.86),
+                          letterSpacing: 0.55,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 16, 8),
+            child: Text(
+              'NAVEGAÇÃO',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+              ),
+            ),
+          ),
           for (final categoria in categorias)
             ExpansionTile(
               key: PageStorageKey<String>('categoria-${categoria.titulo}'),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 20),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              collapsedShape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
               leading: Icon(categoria.icone),
               title: Text(categoria.titulo),
               initiallyExpanded: categoria.telas.contains(selectedIndex),
@@ -629,6 +693,15 @@ class _MenuNavegacao extends StatelessWidget {
                       end: 16,
                     ),
                     selected: selectedIndex == indice,
+                    selectedTileColor: Theme.of(
+                      context,
+                    ).colorScheme.primaryContainer,
+                    selectedColor: Theme.of(
+                      context,
+                    ).colorScheme.onPrimaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
                     leading: Icon(icones[indice]),
                     title: Text(titulos[indice]),
                     onTap: () => onDestinationSelected(indice),

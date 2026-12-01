@@ -30,7 +30,7 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 
 ### Publicar atualizações do APK
 
-O app procura o arquivo `latest.json` e os APKs nos assets do GitHub Release mais recente em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para que os celulares baixem os arquivos sem credenciais.
+O app procura o arquivo `latest.json` e os APKs nos assets do GitHub Release mais recente em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para que os celulares baixem os arquivos sem credenciais. O arquivo `latest.json` é obrigatório como asset do Release; sem ele, o GitHub responde HTTP 404 ao verificar atualizações.
 
 1. Antes de tornar público o repositório, revise o código e o histórico completo para remover credenciais privadas, chaves `service_role` e chaves de assinatura. Tornar o repositório público expõe todo o código e histórico.
 2. Gere os instaladores separados por arquitetura com `flutter build apk --release --split-per-abi`.

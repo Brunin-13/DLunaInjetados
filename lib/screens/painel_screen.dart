@@ -62,8 +62,7 @@ class _PainelScreenState extends State<PainelScreen> {
       }
 
       final modeloPlaceholders = modeloIds.map((_) => '?').join(',');
-      final calcadoMaps = await db.rawQuery(
-        '''
+      final calcadoMaps = await db.rawQuery('''
         SELECT c.id, c.numeracao, m.nome AS modelo_nome
         FROM calcados c
         JOIN modelos_sapato m ON m.id = c.modelo_id
@@ -71,9 +70,7 @@ class _PainelScreenState extends State<PainelScreen> {
           AND c.deletado_em IS NULL
           AND m.deletado_em IS NULL
         ORDER BY m.nome ASC, c.numeracao ASC
-        ''',
-        modeloIds,
-      );
+        ''', modeloIds);
       final calcadoIds = calcadoMaps.map((c) => c['id'] as String).toList();
       final parametrosPorCalcado = <String, Parametro>{};
 
@@ -81,7 +78,8 @@ class _PainelScreenState extends State<PainelScreen> {
         final calcadoPlaceholders = calcadoIds.map((_) => '?').join(',');
         final parametroMaps = await db.query(
           'parametros',
-          where: 'injetora_id = ? AND calcado_id IN ($calcadoPlaceholders) '
+          where:
+              'injetora_id = ? AND calcado_id IN ($calcadoPlaceholders) '
               'AND deletado_em IS NULL',
           whereArgs: [injetora.id!, ...calcadoIds],
         );
@@ -203,8 +201,9 @@ class _PainelScreenState extends State<PainelScreen> {
     try {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome == null || nome.isEmpty) return;
-      final resultado =
-          await SyncService.instance.sincronizar(nomeUsuario: nome);
+      final resultado = await SyncService.instance.sincronizar(
+        nomeUsuario: nome,
+      );
       if (mounted && resultado['sucesso'] != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -284,8 +283,9 @@ class _PainelScreenState extends State<PainelScreen> {
         .whereType<double>()
         .where((valor) => valor > 0)
         .toList();
-    final maiorValor =
-        valores.isEmpty ? 0.0 : valores.reduce((a, b) => a > b ? a : b);
+    final maiorValor = valores.isEmpty
+        ? 0.0
+        : valores.reduce((a, b) => a > b ? a : b);
     final completas = _itens.where((item) => _completo(item.parametro)).length;
     final pendentes = _itens.length - completas;
 
@@ -294,87 +294,32 @@ class _PainelScreenState extends State<PainelScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const CircleAvatar(
-                        child: Icon(Icons.factory),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Máquina mais acessada',
-                              style: TextStyle(color: Colors.grey),
-                            ),
-                            Text(
-                              _injetora!.nome,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _abrirInjetora,
-                        tooltip: 'Abrir máquina',
-                        icon: const Icon(Icons.arrow_forward),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '${_itens.length} numerações · '
-                    '$completas completas · $pendentes pendentes',
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: _itens.isEmpty ? 0 : completas / _itens.length,
-                    color: pendentes == 0 ? Colors.green : Colors.orange,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _abrirInjetora,
-                          icon: const Icon(Icons.play_arrow),
-                          label: const Text('Abrir máquina'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _abrirClassificacaoRapida,
-                          icon: const Icon(Icons.fact_check),
-                          label: const Text('Classificar peça'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+          _cartaoInjetoraEmDestaque(completas: completas, pendentes: pendentes),
+          const SizedBox(height: 20),
+          Text(
+            'Parâmetros por numeração',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Compare os valores cadastrados nesta máquina.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
-              _categoriaChip('dosagem', 'Dosagem'),
-              _categoriaChip('fluxo', 'Fluxo'),
-              _categoriaChip('pressao', 'Pressão'),
+              _categoriaChip('dosagem', 'Dosagem', Icons.scale_outlined),
+              _categoriaChip('fluxo', 'Fluxo', Icons.water_drop_outlined),
+              _categoriaChip('pressao', 'Pressão', Icons.speed_outlined),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           if (_itens.isEmpty)
             const Card(
               child: Padding(
@@ -411,8 +356,135 @@ class _PainelScreenState extends State<PainelScreen> {
     );
   }
 
-  Widget _categoriaChip(String valor, String texto) {
+  Widget _cartaoInjetoraEmDestaque({
+    required int completas,
+    required int pendentes,
+  }) {
+    final cores = Theme.of(context).colorScheme;
+    final progresso = _itens.isEmpty ? 0.0 : completas / _itens.length;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [cores.primary, cores.secondary],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: cores.primary.withValues(alpha: 0.2),
+            blurRadius: 22,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Icon(
+                  Icons.precision_manufacturing_outlined,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'MÁQUINA EM DESTAQUE',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.84),
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _abrirInjetora,
+                tooltip: 'Abrir máquina',
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.16),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.arrow_forward_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _injetora!.nome,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${_itens.length} numerações · $completas completas · '
+            '$pendentes pendentes',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Colors.white.withValues(alpha: 0.9),
+            ),
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              value: progresso,
+              minHeight: 8,
+              color: Colors.white,
+              backgroundColor: Colors.white.withValues(alpha: 0.2),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _abrirInjetora,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: cores.primary,
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Abrir máquina'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _abrirClassificacaoRapida,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Classificar peça'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _categoriaChip(String valor, String texto, IconData icone) {
     return ChoiceChip(
+      avatar: Icon(icone, size: 18),
       label: Text(texto),
       selected: _categoria == valor,
       onSelected: (selecionado) {

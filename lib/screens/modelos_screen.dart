@@ -74,7 +74,39 @@ class _ModelosScreenState extends State<ModelosScreen> {
       children: [
         if (_msgSucesso != null) MensagemConfirmacao(mensagem: _msgSucesso!),
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Modelos de calçado',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Organize referências e numerações',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Chip(
+                avatar: const Icon(Icons.checkroom_outlined, size: 17),
+                label: Text('${_modelos.length}'),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           child: TextField(
             onChanged: (valor) {
               setState(() => _busca = valor);
@@ -138,22 +170,27 @@ class _ModelosScreenState extends State<ModelosScreen> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
                   itemCount: _modelos.length,
                   itemBuilder: (context, index) {
                     final mod = _modelos[index];
+                    final cores = Theme.of(context).colorScheme;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.checkroom),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        leading: CircleAvatar(
+                          backgroundColor: cores.secondaryContainer,
+                          foregroundColor: cores.onSecondaryContainer,
+                          child: const Icon(Icons.checkroom_outlined),
                         ),
                         title: Text(
                           mod.nome,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

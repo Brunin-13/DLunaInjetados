@@ -1,10 +1,10 @@
 {
-  "version": "1.3.1",
-  "build_number": 15,
+  "version": "1.3.2",
+  "build_number": 16,
   "apk_paths": {
     "armeabi-v7a": "app-armeabi-v7a-release.apk",
     "arm64-v8a": "app-arm64-v8a-release.apk",
     "x86_64": "app-x86_64-release.apk"
   },
-  "release_notes": "Atualizacoes baixadas pelo GitHub Releases."
+  "release_notes": "Interface renovada e atualizacao automatica pelo GitHub."
 }

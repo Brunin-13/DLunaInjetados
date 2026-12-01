@@ -11,10 +11,7 @@ void main() async {
   await initializeDateFormatting('pt_BR');
 
   // Inicializa o Supabase antes de abrir o app
-  await Supabase.initialize(
-    url: supabaseUrl,
-    publishableKey: supabaseAnonKey,
-  );
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
   await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
 
   await DbService.instance.init();
@@ -56,66 +53,131 @@ class _ProducaoCalcadosAppState extends State<ProducaoCalcadosApp> {
   @override
   Widget build(BuildContext context) {
     final esquemaClaro =
-        ColorScheme.fromSeed(seedColor: const Color(0xFF1F6FEB));
-    final esquemaEscuro = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF1F6FEB),
-      brightness: Brightness.dark,
-    );
+        ColorScheme.fromSeed(seedColor: const Color(0xFF155E75)).copyWith(
+          primary: const Color(0xFF155E75),
+          secondary: const Color(0xFF0F8B8D),
+          tertiary: const Color(0xFFE7A83E),
+          surface: const Color(0xFFF5F8FB),
+        );
+    final esquemaEscuro =
+        ColorScheme.fromSeed(
+          seedColor: const Color(0xFF54C5C2),
+          brightness: Brightness.dark,
+        ).copyWith(
+          primary: const Color(0xFF75D4D0),
+          secondary: const Color(0xFF8DD9C5),
+          tertiary: const Color(0xFFF1C36D),
+        );
     return MaterialApp(
       title: 'DLuna Calcados',
       themeMode: _tema,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: esquemaClaro,
-        scaffoldBackgroundColor: esquemaClaro.surface,
-        appBarTheme: const AppBarTheme(
-          centerTitle: true,
-          elevation: 0,
-        ).copyWith(backgroundColor: esquemaClaro.surface),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: esquemaClaro.surfaceContainerHighest,
-        ),
-        bottomNavigationBarTheme: BottomNavigationBarThemeData(
-          backgroundColor: esquemaClaro.surface,
-          selectedItemColor: esquemaClaro.primary,
-          unselectedItemColor: esquemaClaro.onSurfaceVariant,
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: esquemaEscuro,
-        scaffoldBackgroundColor: esquemaEscuro.surface,
-        appBarTheme: AppBarTheme(
-          centerTitle: true,
-          elevation: 0,
-          backgroundColor: esquemaEscuro.surface,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: esquemaEscuro.surfaceContainerHighest,
-        ),
-        bottomNavigationBarTheme: BottomNavigationBarThemeData(
-          backgroundColor: esquemaEscuro.surface,
-          selectedItemColor: esquemaEscuro.primary,
-          unselectedItemColor: esquemaEscuro.onSurfaceVariant,
-        ),
-      ),
-      home: AppRouter(
-        onThemeChanged: _alterarTema,
-      ),
+      theme: _temaAplicativo(esquemaClaro),
+      darkTheme: _temaAplicativo(esquemaEscuro),
+      home: AppRouter(onThemeChanged: _alterarTema),
       debugShowCheckedModeBanner: false,
     );
   }
 }
 
+ThemeData _temaAplicativo(ColorScheme cores) {
+  final escuro = cores.brightness == Brightness.dark;
+  final contornoCartao = escuro
+      ? cores.outlineVariant.withValues(alpha: 0.35)
+      : const Color(0xFFE5EBF1);
+
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: cores,
+    scaffoldBackgroundColor: escuro
+        ? const Color(0xFF101A22)
+        : const Color(0xFFF3F6F9),
+    appBarTheme: AppBarTheme(
+      centerTitle: false,
+      elevation: 0,
+      scrolledUnderElevation: 1,
+      backgroundColor: escuro
+          ? const Color(0xFF101A22)
+          : const Color(0xFFF3F6F9),
+      foregroundColor: cores.onSurface,
+      titleTextStyle: TextStyle(
+        color: cores.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: escuro ? const Color(0xFF192630) : Colors.white,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: contornoCartao),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: escuro ? const Color(0xFF192630) : const Color(0xFFF8FAFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: cores.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: cores.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: cores.primary, width: 1.7),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        side: BorderSide(color: cores.outlineVariant),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      side: BorderSide(color: cores.outlineVariant),
+      labelStyle: TextStyle(color: cores.onSurfaceVariant),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: cores.primary,
+      foregroundColor: cores.onPrimary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    dividerTheme: DividerThemeData(
+      color: cores.outlineVariant.withValues(alpha: 0.55),
+      space: 1,
+    ),
+  );
+}
+
 class AppRouter extends StatefulWidget {
   final Future<void> Function(bool) onThemeChanged;
 
-  const AppRouter({
-    super.key,
-    required this.onThemeChanged,
-  });
+  const AppRouter({super.key, required this.onThemeChanged});
 
   @override
   State<AppRouter> createState() => _AppRouterState();
@@ -135,13 +197,9 @@ class _AppRouterState extends State<AppRouter> {
           );
         }
         if (snapshot.data == null || snapshot.data!.isEmpty) {
-          return IdentificacaoScreen(
-            onThemeChanged: widget.onThemeChanged,
-          );
+          return IdentificacaoScreen(onThemeChanged: widget.onThemeChanged);
         }
-        return HomeScreen(
-          onThemeChanged: widget.onThemeChanged,
-        );
+        return HomeScreen(onThemeChanged: widget.onThemeChanged);
       },
     );
   }

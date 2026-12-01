@@ -6,10 +6,7 @@ import 'home_screen.dart';
 class IdentificacaoScreen extends StatefulWidget {
   final Future<void> Function(bool) onThemeChanged;
 
-  const IdentificacaoScreen({
-    super.key,
-    required this.onThemeChanged,
-  });
+  const IdentificacaoScreen({super.key, required this.onThemeChanged});
 
   @override
   State<IdentificacaoScreen> createState() => _IdentificacaoScreenState();
@@ -41,9 +38,7 @@ class _IdentificacaoScreenState extends State<IdentificacaoScreen> {
         setState(() => _salvando = false);
         Navigator.of(context).pushReplacement<void, void>(
           MaterialPageRoute(
-            builder: (_) => HomeScreen(
-              onThemeChanged: widget.onThemeChanged,
-            ),
+            builder: (_) => HomeScreen(onThemeChanged: widget.onThemeChanged),
           ),
         );
       }
@@ -64,60 +59,102 @@ class _IdentificacaoScreenState extends State<IdentificacaoScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.factory,
-                  size: 80,
-                  color: Color(0xFF1F6FEB),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'Bem-vindo',
-                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Digite seu nome para identificar os registros',
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-                TextField(
-                  controller: _nomeController,
-                  textCapitalization: TextCapitalization.words,
-                  style: const TextStyle(fontSize: 20),
-                  decoration: InputDecoration(
-                    labelText: 'Nome para identificação',
-                    hintText: 'Ex.: João Silva',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.shadow.withValues(alpha: 0.08),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 18,
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Theme.of(context).colorScheme.primary,
+                              Theme.of(context).colorScheme.secondary,
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: const Icon(
+                          Icons.factory_outlined,
+                          size: 42,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
-                    filled: true,
-                    fillColor:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                  ),
-                  onSubmitted: (_) => _salvarNome(),
+                    const SizedBox(height: 24),
+                    Text(
+                      'DLUNA · PRODUÇÃO',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Bem-vindo',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Digite seu nome para identificar os registros',
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 28),
+                    TextField(
+                      controller: _nomeController,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome para identificação',
+                        hintText: 'Ex.: João Silva',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      onSubmitted: (_) => _salvarNome(),
+                    ),
+                    const SizedBox(height: 20),
+                    BotaoGrande(
+                      texto: 'Começar',
+                      icone: Icons.arrow_forward_rounded,
+                      onPressed: _salvando
+                          ? null
+                          : () {
+                              _salvarNome();
+                            },
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 24),
-                BotaoGrande(
-                  texto: 'Começar',
-                  icone: Icons.person,
-                  onPressed: _salvando
-                      ? null
-                      : () {
-                          _salvarNome();
-                        },
-                ),
-              ],
+              ),
             ),
           ),
         ),
