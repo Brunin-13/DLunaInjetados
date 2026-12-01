@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="Controle de produção de calçados e parâmetros das injetoras.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1f6feb">
+
+  <!--
+    Uncomment the tag below to lay the app out underneath the parts of the
+    screen that the device obstructs, such as a display cutout, the rounded
+    corners of the screen, or a home indicator.
+
+    Without it, the browser keeps the app clear of them, and `SafeArea` and
+    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
+    screen, and it is up to the app to keep its own content out of the way,
+    which is what `SafeArea` is for.
+  -->
+  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="producao_calcados">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>DLuna Calçados | Produção</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: #f3f6fb;
+      font-family: Arial, sans-serif;
+    }
+
+    .app-loading {
+      display: grid;
+      min-height: 100%;
+      place-items: center;
+      color: #17243a;
+    }
+
+    .app-loading-card {
+      text-align: center;
+    }
+
+    .app-loading-mark {
+      display: grid;
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 16px;
+      place-items: center;
+      border-radius: 20px;
+      background: #1f6feb;
+      color: white;
+      font-size: 22px;
+      font-weight: 700;
+      box-shadow: 0 8px 24px #1f6feb40;
+    }
+
+    .app-loading-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .app-loading-caption {
+      margin: 7px 0 18px;
+      color: #62718a;
+      font-size: 14px;
+    }
+
+    .app-loading-spinner {
+      width: 22px;
+      height: 22px;
+      margin: 0 auto;
+      border: 3px solid #d5deeb;
+      border-top-color: #1f6feb;
+      border-radius: 50%;
+      animation: app-spin 0.8s linear infinite;
+    }
+
+    @keyframes app-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #10141c; }
+      .app-loading { color: #edf2fa; }
+      .app-loading-caption { color: #a6b1c2; }
+      .app-loading-spinner { border-color: #303948; border-top-color: #78aaff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-loading" id="app-loading">
+    <div class="app-loading-card">
+      <div class="app-loading-mark">DL</div>
+      <p class="app-loading-title">DLuna Calçados</p>
+      <p class="app-loading-caption">Controle de produção</p>
+      <div class="app-loading-spinner" role="status" aria-label="Carregando"></div>
+    </div>
+  </div>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loading = document.getElementById('app-loading');
+      if (loading) loading.remove();
+    });
+  </script>
+</body>
+</html>
