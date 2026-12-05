@@ -19,17 +19,29 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Versão 1.9.2.1'), findsOneWidget);
+    expect(find.text('Versão 1.9.2.2'), findsOneWidget);
+    // As categorias são distribuídas entre as versões; a lista é preguiçosa,
+    // então a conferência é feita nos dados e não só no que está na tela.
     for (final categoria in CategoriaNovidade.values) {
-      expect(find.text(categoria.titulo), findsWidgets);
+      expect(
+        PatchNotesScreen.versoes.any(
+          (versao) =>
+              versao.secoes.any((secao) => secao.categoria == categoria),
+        ),
+        isTrue,
+        reason: categoria.titulo,
+      );
+    }
+    for (final secao in PatchNotesScreen.versoes.first.secoes) {
+      expect(find.text(secao.categoria.titulo), findsWidgets);
     }
     expect(tester.takeException(), isNull);
   });
 
   test('a versão mais recente das notas é a atual do pubspec', () {
     final maisRecente = PatchNotesScreen.versoes.first;
-    expect(maisRecente.versao, '1.9.2.1');
-    expect(maisRecente.build, 28);
+    expect(maisRecente.versao, '1.9.2.2');
+    expect(maisRecente.build, 29);
     expect(maisRecente.secoes, isNotEmpty);
   });
 

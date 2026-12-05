@@ -12,6 +12,29 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.2',
+      build: 29,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Novo menu "Meu Perfil", com o nome que aparece no app e o e-mail '
+              'de acesso.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'O menu do perfil agora tem só Configurações, Meu Perfil, Como usar '
+              'o aplicativo e Sair da conta.',
+          'Os três pontos das anotações ficaram no canto superior direito do '
+              'cartão.',
+          'As anotações mostram até 7 linhas de texto, com leitura mais '
+              'confortável.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Textos do Diagnóstico de sincronização estavam com acentos '
+              'quebrados e foram corrigidos.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.1',
       build: 28,
       data: '05/12/2026',

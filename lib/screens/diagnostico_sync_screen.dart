@@ -9,8 +9,8 @@ import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import 'conflitos_screen.dart';
 
-/// Mostra o estado da sincronizaÃ§Ã£o em um lugar sÃ³: conexÃ£o, conta, Ãºltima
-/// sincronizaÃ§Ã£o, registros pendentes e conflitos.
+/// Mostra o estado da sincronização em um lugar só: conexão, conta, última
+/// sincronização, registros pendentes e conflitos.
 class DiagnosticoSyncScreen extends StatefulWidget {
   const DiagnosticoSyncScreen({super.key});
 
@@ -51,14 +51,14 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
       try {
         email = Supabase.instance.client.auth.currentUser?.email;
       } catch (_) {
-        // Sem sessÃ£o/Supabase: a tela continua Ãºtil para o modo offline.
+        // Sem sessão/Supabase: a tela continua útil para o modo offline.
       }
 
       PackageInfo? versao;
       try {
         versao = await PackageInfo.fromPlatform();
       } catch (_) {
-        // Em testes ou plataformas sem o plugin, mostra "â€”".
+        // Em testes ou plataformas sem o plugin, mostra "—".
       }
 
       if (!mounted) return;
@@ -108,7 +108,7 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
     } catch (erro) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('NÃ£o foi possÃ­vel sincronizar: $erro')),
+        SnackBar(content: Text('Não foi possível sincronizar: $erro')),
       );
     } finally {
       if (mounted) setState(() => _sincronizando = false);
@@ -127,12 +127,13 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
   Widget build(BuildContext context) {
     final cores = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('DiagnÃ³stico de sincronizaÃ§Ã£o')),
+      appBar: AppBar(title: const Text('Diagnóstico de sincronização')),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _carregar,
               child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (_erro != null) _cartaoErro(cores),
@@ -175,7 +176,7 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Puxe a tela para baixo para atualizar os nÃºmeros.',
+                    'Puxe a tela para baixo para atualizar os números.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: cores.onSurfaceVariant,
@@ -198,7 +199,7 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'NÃ£o foi possÃ­vel ler todos os dados: $_erro',
+                'Não foi possível ler todos os dados: $_erro',
                 style: TextStyle(color: cores.onErrorContainer),
               ),
             ),
@@ -221,7 +222,7 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
               _online ? Icons.wifi_rounded : Icons.wifi_off_rounded,
               color: cor,
             ),
-            title: Text(_online ? 'Conectado' : 'Sem conexÃ£o'),
+            title: Text(_online ? 'Conectado' : 'Sem conexão'),
             subtitle: Text(identificacao),
           ),
           const Divider(height: 1),
@@ -229,8 +230,8 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
             leading: const Icon(Icons.schedule_rounded),
             title: Text(
               _ultima == null
-                  ? 'Ainda nÃ£o sincronizou'
-                  : 'Ãšltima sincronizaÃ§Ã£o',
+                  ? 'Ainda não sincronizou'
+                  : 'Última sincronização',
             ),
             subtitle: Text(
               _ultima == null
@@ -263,8 +264,8 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
             ),
             subtitle: Text(
               _pendencias == 0
-                  ? 'Nenhuma alteraÃ§Ã£o local pendente'
-                  : 'SerÃ£o enviados na prÃ³xima sincronizaÃ§Ã£o com internet',
+                  ? 'Nenhuma alteração local pendente'
+                  : 'Serão enviados na próxima sincronização com internet',
             ),
           ),
           const Divider(height: 1),
@@ -297,10 +298,10 @@ class _DiagnosticoSyncScreenState extends State<DiagnosticoSyncScreen> {
     return Card(
       child: ListTile(
         leading: const Icon(Icons.info_outline_rounded),
-        title: const Text('VersÃ£o do aplicativo'),
+        title: const Text('Versão do aplicativo'),
         subtitle: Text(
           _versao == null
-              ? 'IndisponÃ­vel'
+              ? 'Indisponível'
               : '${_versao!.version} (${_versao!.buildNumber})',
         ),
       ),

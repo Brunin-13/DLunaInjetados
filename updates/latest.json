@@ -1,8 +1,8 @@
 {
-  "version": "1.9.2.1",
-  "build_number": 28,
+  "version": "1.9.2.2",
+  "build_number": 29,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Aviso de atualização na tela Início, com botão Ver e botão para esconder. No cadastro, o campo Seu nome define como a pessoa aparece no app, e os nomes ficam na tabela perfis do banco para o administrador editar por SQL. Contas sem nome recebem um aviso com opção de criar na hora. O download do APK retoma de onde parou, tenta até 3 vezes e mostra mensagens de erro claras. Botões de curtir e não curtir das anotações ficaram compactos, e Diagnóstico e Conflitos de sincronização estão também em Configurações."
+  "release_notes": "Menu do perfil enxuto: Configurações, Meu Perfil, Como usar o aplicativo e Sair da conta. Novo Meu Perfil para ver e ajustar o nome que aparece no app. Os três pontos das anotações foram para o canto superior direito do cartão e o texto mostra até 7 linhas. Correção dos acentos quebrados no Diagnóstico de sincronização."
 }

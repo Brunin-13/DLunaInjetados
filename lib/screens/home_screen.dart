@@ -20,6 +20,7 @@ import 'cadastro_modelo_screen.dart';
 import 'conflitos_screen.dart';
 import 'configuracoes_screen.dart';
 import 'atualizacoes_screen.dart';
+import 'meu_perfil_screen.dart';
 import 'diagnostico_sync_screen.dart';
 import 'painel_screen.dart';
 import 'matriz_screen.dart';
@@ -748,6 +749,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _abrirMeuPerfil() async {
+    final alterou = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const MeuPerfilScreen()),
+    );
+    if (alterou != true || !mounted) return;
+    final nome = await DbService.instance.getNomeUsuario();
+    if (!mounted) return;
+    setState(() => _nomeUsuario = nome ?? '');
+  }
+
   Future<void> _abrirConfiguracoes() async {
     await Navigator.push<void>(
       context,
@@ -1154,15 +1166,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             PopupMenuButton<String>(
               tooltip: 'Mais opções',
               onSelected: (valor) {
-                if (valor == 'processar') _sincronizar();
-                if (valor == 'ver_conflitos') _verConflitos();
                 if (valor == 'configuracoes') _abrirConfiguracoes();
-                if (valor == 'diagnostico') _abrirDiagnostico();
+                if (valor == 'perfil') _abrirMeuPerfil();
                 if (valor == 'ajuda') _abrirAjuda();
                 if (valor == 'sair') _sair();
-                if (valor == 'verificar_atualizacoes') {
-                  _abrirAtualizacoes();
-                }
               },
               itemBuilder: (context) => [
                 const PopupMenuItem(
@@ -1172,33 +1179,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     title: Text('Configurações'),
                   ),
                 ),
-                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                  const PopupMenuItem(
-                    value: 'verificar_atualizacoes',
-                    child: ListTile(
-                      leading: Icon(Icons.system_update_alt_rounded),
-                      title: Text('Verificar atualizações'),
-                    ),
-                  ),
                 const PopupMenuItem(
-                  value: 'processar',
+                  value: 'perfil',
                   child: ListTile(
-                    leading: Icon(Icons.play_circle_outline_rounded),
-                    title: Text('Processar pendências'),
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'diagnostico',
-                  child: ListTile(
-                    leading: Icon(Icons.sync_rounded),
-                    title: Text('Diagnóstico de sincronização'),
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'ver_conflitos',
-                  child: ListTile(
-                    leading: Icon(Icons.sync_problem_rounded),
-                    title: Text('Ver conflitos de sincronização'),
+                    leading: Icon(Icons.person_outline_rounded),
+                    title: Text('Meu Perfil'),
                   ),
                 ),
                 const PopupMenuItem(

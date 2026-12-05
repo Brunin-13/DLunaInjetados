@@ -500,70 +500,80 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                         child: InkWell(
                           onTap: () => _abrirDetalhe(observacao),
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
+                            padding: const EdgeInsets.fromLTRB(16, 14, 4, 12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Flexible(
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: corTag.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              _iconeTag(observacao.tag),
-                                              size: 15,
-                                              color: corTag,
-                                            ),
-                                            const SizedBox(width: 5),
-                                            Flexible(
-                                              child: Text(
-                                                observacao.tag,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall
-                                                    ?.copyWith(
-                                                      color: corTag,
-                                                      fontWeight:
-                                                          FontWeight.w700,
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: corTag.withValues(
+                                                  alpha: 0.12,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    _iconeTag(observacao.tag),
+                                                    size: 15,
+                                                    color: corTag,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Flexible(
+                                                    child: Text(
+                                                      observacao.tag,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall
+                                                          ?.copyWith(
+                                                            color: corTag,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
                                                     ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
+                                          ),
+                                          if (observacao.fixado) ...[
+                                            const SizedBox(width: 8),
+                                            Icon(
+                                              Icons.push_pin,
+                                              size: 16,
+                                              color: cores.primary,
+                                            ),
                                           ],
-                                        ),
+                                          if (observacao.concluido) ...[
+                                            const SizedBox(width: 6),
+                                            Icon(
+                                              Icons.check_circle,
+                                              size: 16,
+                                              color: Colors.green.shade600,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
-                                    if (observacao.fixado) ...[
-                                      const SizedBox(width: 8),
-                                      Icon(
-                                        Icons.push_pin,
-                                        size: 16,
-                                        color: cores.primary,
-                                      ),
-                                    ],
-                                    if (observacao.concluido) ...[
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.check_circle,
-                                        size: 16,
-                                        color: Colors.green.shade600,
-                                      ),
-                                    ],
-                                    const Spacer(),
                                     PopupMenuButton<String>(
+                                      iconSize: 20,
                                       onSelected: (acao) {
                                         if (acao == 'abrir') {
                                           _abrirDetalhe(observacao);
@@ -646,10 +656,12 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                                   ),
                                   child: Text(
                                     observacao.texto,
-                                    maxLines: 4,
+                                    maxLines: 7,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context).textTheme.bodyLarge
                                         ?.copyWith(
+                                          height: 1.35,
+                                          fontSize: 16,
                                           decoration: observacao.concluido
                                               ? TextDecoration.lineThrough
                                               : null,
