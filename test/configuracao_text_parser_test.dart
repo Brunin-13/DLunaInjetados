@@ -189,4 +189,69 @@ MODELO: Bota
       ['33:140.0', '34:145.0', '35:151.0'],
     );
   });
+
+  test('ignora lixo do OCR e não inventa modelo', () {
+    final resultado = analisarTextoConfiguracao('''
+LanteyueSsAc
+-DesagensL fesa
+33
+35i11
+3524A
+-37-135
+3841
+39 -&255
+Aqeçimnta
+Bica: 55
+''');
+
+    expect(resultado.nomeModelo, isNull);
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['37:135.0'],
+    );
+  });
+
+  test('usa o código no começo da linha e lê a tabela de três colunas', () {
+    final resultado = analisarTextoConfiguracao('''
+3120 Maq 6
+Resfriamento
+Fluxo: 45
+Pressao: 85
+Dosagens/Peso
+33-108 190
+34 - 111 200
+36-129,5 219
+40-151 262
+Aquecimento
+Bico: 55
+''');
+
+    expect(resultado.nomeModelo, '3120');
+    expect(resultado.fluxo, 45);
+    expect(resultado.pressao, 85);
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['33:108.0', '34:111.0', '36:129.5', '40:151.0'],
+    );
+  });
+
+  test('descarta dosagem pequena demais para sapato', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 12
+35 11
+36 140
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['36:140.0'],
+    );
+  });
 }

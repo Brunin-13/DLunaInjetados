@@ -61,7 +61,7 @@ final _somenteDosagemRegex = RegExp(
   r'^\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:g|gr|gramas?)?\s*$',
   caseSensitive: false,
 );
-final _codigoModeloRegex = RegExp(r'^\s*(\d{3,6})\s*[^\d]*$');
+final _codigoModeloRegex = RegExp(r'^\s*(\d{3,6})\s*$');
 
 // Fluxo/vazão e pressão costumam vir rotulados na mesma ficha.
 final _fluxoRegex = RegExp(
@@ -139,7 +139,7 @@ ConfiguracaoLida analisarTextoConfiguracao(String texto) {
       final segunda = faixa.group(2)!;
       final dosagem = faixa.group(3)!.replaceAll(',', '.');
       final valor = double.tryParse(dosagem);
-      if (valor == null || valor < 5 || valor > 5000) continue;
+      if (valor == null || valor < 30 || valor > 5000) continue;
       if (!_numeracaoPlausivel(primeira) || !_numeracaoPlausivel(segunda)) {
         continue;
       }
@@ -161,7 +161,7 @@ ConfiguracaoLida analisarTextoConfiguracao(String texto) {
       // número qualquer reconhecido pela metade vire dosagem.
       if (valorDosagem == null ||
           !valorDosagem.isFinite ||
-          valorDosagem < 5 ||
+          valorDosagem < 30 ||
           valorDosagem > 5000) {
         continue;
       }
@@ -277,10 +277,10 @@ String? _tituloProvavel(List<String> linhas) {
   // Prefixos que indicam parâmetro da máquina, mesmo com pequenos erros do
   // OCR (ex.: "Aqecimenta" em vez de "Aquecimento").
   const prefixosIgnorados = [
-    'aqec',
-    'aquec',
+    'aqe',
     'bic',
     'client',
+    'contra',
     'dica',
     'dosag',
     'flux',
@@ -316,13 +316,14 @@ String? _tituloProvavel(List<String> linhas) {
   }
 
   // Primeiro tenta um código de modelo isolado de 4 a 6 dígitos (ex.: 3120).
-  // Códigos de 3 dígitos ficam para o fim, pois podem ser dosagens.
+  // Só olha o topo da ficha: um número isolado no meio da tabela costuma ser
+  // numeração/dosagem, não o modelo.
   var examinadas = 0;
   for (final linha in linhas) {
     final texto = linha.trim();
     if (texto.isEmpty) continue;
     examinadas++;
-    if (examinadas > 10) break;
+    if (examinadas > 4) break;
     final codigo = _codigoModeloRegex.firstMatch(_normalizarNumeros(texto));
     if (codigo != null && codigo.group(1)!.length >= 4) {
       return codigo.group(1);
@@ -334,16 +335,35 @@ String? _tituloProvavel(List<String> linhas) {
     if (texto.length < 2) continue;
     if (ehLinhaIgnorada(texto)) continue;
     if (!RegExp(r'[A-Za-zÀ-ÿ]').hasMatch(texto)) continue;
+    if (!_nomePareceValido(texto)) continue;
+
+    // "3120 Maq 6": o código do modelo é o número do começo da linha.
+    final codigoInicial = RegExp(
+      r'^\s*(\d{4,6})\b',
+    ).firstMatch(_normalizarNumeros(texto));
+    if (codigoInicial != null) return codigoInicial.group(1);
+
     return texto;
   }
 
-  // Último recurso: qualquer código numérico isolado de 3 a 6 dígitos.
-  for (final linha in linhas) {
-    final codigo = _codigoModeloRegex.firstMatch(
-      _normalizarNumeros(linha.trim()),
-    );
-    if (codigo != null) return codigo.group(1);
-  }
-
   return null;
+}
+
+/// Rejeita textos que parecem lixo do OCR (letras maiúsculas no meio de uma
+/// palavra, falta de vogais) para não preencher o nome do modelo errado.
+bool _nomePareceValido(String texto) {
+  final limpo = texto.trim();
+  if (limpo.length < 2 || limpo.length > 40) return false;
+  if (RegExp(r'[a-z][A-Z]').hasMatch(limpo)) return false;
+
+  final letras = RegExp(r'[A-Za-zÀ-ÿ]').allMatches(limpo).length;
+  final digitos = RegExp(r'\d').allMatches(limpo).length;
+  if (digitos >= 3 && letras <= 2) return false;
+  if (letras >= 6) {
+    final vogais = RegExp(
+      r'[aeiouAEIOUáàâãäéèêëíìîïóòôõöúùûü]',
+    ).allMatches(limpo).length;
+    if (vogais / letras < 0.2) return false;
+  }
+  return true;
 }

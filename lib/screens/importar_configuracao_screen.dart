@@ -112,6 +112,16 @@ class _ImportarConfiguracaoScreenState
           'Não encontrei numerações/dosagens. Corrija o texto reconhecido '
           'e toque em Reanalisar, ou preencha manualmente.',
         );
+      } else if (leitura.configuracao.dosagens.length < 3) {
+        _mostrarMensagem(
+          'Reconheci só ${leitura.configuracao.dosagens.length} numeração(ões). '
+          'Confira o texto, complete o que faltar e toque em Reanalisar.',
+        );
+      } else if (_modeloId == null &&
+          _nomeModeloController.text.trim().isEmpty) {
+        _mostrarMensagem(
+          'Não identifiquei o modelo. Digite o nome antes de salvar.',
+        );
       }
     } catch (erro) {
       if (!mounted) return;
@@ -408,10 +418,11 @@ class _ImportarConfiguracaoScreenState
           padding: const EdgeInsets.all(16),
           children: [
             const Text(
-              'Tire uma foto do caderno ou escolha uma imagem. '
-              'O reconhecimento acontece neste aparelho; a imagem não é enviada. '
-              'Se o modelo reconhecido já existir (por exemplo, 2025), as '
-              'dosagens entram na configuração dele.',
+              'Tire uma foto do caderno ou escolha uma imagem. Deixe a folha '
+              'inteira no quadro, bem iluminada e sem sombra. O reconhecimento '
+              'acontece neste aparelho; a imagem não é enviada. Se o modelo já '
+              'existir (por exemplo, 2025), as dosagens entram na configuração '
+              'dele.',
             ),
             const SizedBox(height: 16),
             Row(
@@ -454,7 +465,7 @@ class _ImportarConfiguracaoScreenState
               const Center(
                 child: Text(
                   'Lendo texto no aparelho...\n'
-                  'Testando as quatro orientações da foto.',
+                  'Testando orientações e contraste da foto.',
                   textAlign: TextAlign.center,
                 ),
               ),

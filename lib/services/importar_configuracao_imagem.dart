@@ -6,6 +6,8 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/dosagem_importada.dart';
+import '../utils/matriz_numeracao_sort.dart';
 import 'configuracao_text_parser.dart';
 import 'leitor_ocr.dart';
 
@@ -22,22 +24,20 @@ class LeituraConfiguracaoImagem {
   });
 }
 
-// Lado maior usado no pré-processamento. O ML Kit reduz a imagem de qualquer
-// forma; perto de 1800 px o texto pequeno já fica legível e o processamento
-// continua rápido no celular.
-const _ladoMaior = 1800;
-const _ladoMaiorMinimo = 1200;
+// Lado maior usado no pré-processamento. O ML Kit perde números pequenos em
+// fotos de celular; ampliar para perto de 2600 px melhora bastante a leitura
+// de texto manuscrito e de tabelas.
+const _ladoAlvo = 2600;
+const _fatorMaximoAmpliacao = 3.0;
 
 // Pontuação a partir da qual a leitura é considerada boa o bastante para não
-// testar as outras orientações (cada numeração plausível soma 10 pontos).
+// continuar testando orientações e inclinações.
 const _pontuacaoBoa = 30;
 
-/// Lê a foto tentando as orientações possíveis e devolve a que o reconhecedor
-/// interpretou melhor.
+/// Lê a foto combinando várias tentativas de pré-processamento e orientação.
 ///
-/// O primeiro teste usa a imagem realçada. Se mesmo assim nada de útil for
-/// encontrado, tenta uma versão em preto e branco (limiar), que costuma ajudar
-/// quando a foto está sem contraste ou com sombra.
+/// Cada tentativa pode reconhecer linhas que as outras perderam; no fim os
+/// resultados são unidos por numeração, ficando com a dosagem mais votada.
 Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   String caminho,
 ) async {
@@ -48,51 +48,73 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   }
 
   final preparada = _preparar(img.bakeOrientation(original));
-  final variantes = <img.Image>[_realcar(preparada), _limiarizar(preparada)];
+  final variantes = <img.Image>[
+    _realcar(preparada),
+    _limiarizarAdaptativo(preparada),
+    _limiarizarGlobal(preparada),
+  ];
 
   final pasta = await getTemporaryDirectory();
   final arquivos = <File>[];
+  final tentativas = <_Tentativa>[];
 
-  LeituraConfiguracaoImagem? melhor;
-  var melhorPontuacao = -1;
+  Future<_Tentativa> tentar(img.Image base, double angulo) async {
+    final girada = angulo == 0
+        ? base
+        : img.copyRotate(
+            base,
+            angle: angulo,
+            interpolation: img.Interpolation.cubic,
+          );
+    final bytesJpeg = img.encodeJpg(girada, quality: 92);
+    final arquivo = File(
+      p.join(
+        pasta.path,
+        'configuracao_${DateTime.now().microsecondsSinceEpoch}_'
+        '${angulo.round()}_${tentativas.length}.jpg',
+      ),
+    );
+    arquivos.add(arquivo);
+    await arquivo.writeAsBytes(bytesJpeg);
+
+    final texto = await reconhecerTextoDaImagem(arquivo.path);
+    final leitura = analisarTextoConfiguracao(texto);
+    final tentativa = _Tentativa(
+      leitura: leitura,
+      pontos: _pontuar(leitura),
+      imagem: bytesJpeg,
+      angulo: angulo,
+    );
+    tentativas.add(tentativa);
+    return tentativa;
+  }
 
   try {
-    for (var v = 0; v < variantes.length; v++) {
-      final base = variantes[v];
-      // A primeira tentativa testa as quatro rotações. As seguintes repetem
-      // apenas a melhor rotação já encontrada.
-      final angulos = v == 0
-          ? const [0, 90, 270, 180]
-          : [melhor?.rotacaoGraus ?? 0];
-
-      for (final angulo in angulos) {
-        final girada = angulo == 0 ? base : img.copyRotate(base, angle: angulo);
-        final bytesJpeg = img.encodeJpg(girada, quality: 92);
-        final arquivo = File(
-          p.join(
-            pasta.path,
-            'configuracao_${DateTime.now().microsecondsSinceEpoch}_'
-            '${angulo}_$v.jpg',
-          ),
-        );
-        arquivos.add(arquivo);
-        await arquivo.writeAsBytes(bytesJpeg);
-
-        final texto = await reconhecerTextoDaImagem(arquivo.path);
-        final leitura = analisarTextoConfiguracao(texto);
-        final pontos = _pontuar(leitura);
-
-        if (pontos > melhorPontuacao) {
-          melhorPontuacao = pontos;
-          melhor = LeituraConfiguracaoImagem(
-            configuracao: leitura,
-            imagemCorrigida: bytesJpeg,
-            rotacaoGraus: angulo,
-          );
-        }
-        if (melhorPontuacao >= _pontuacaoBoa) break;
+    // 1) Descobre a orientação com a variante realçada.
+    _Tentativa? melhorOrientacao;
+    for (final angulo in const [0.0, 90.0, 270.0, 180.0]) {
+      final tentativa = await tentar(variantes[0], angulo);
+      if (melhorOrientacao == null ||
+          tentativa.pontos > melhorOrientacao.pontos) {
+        melhorOrientacao = tentativa;
       }
-      if (melhorPontuacao >= _pontuacaoBoa) break;
+      if (tentativa.pontos >= _pontuacaoBoa) break;
+    }
+
+    // 2) Testa as outras variantes na melhor orientação encontrada.
+    final anguloBase = melhorOrientacao!.angulo;
+    for (var indice = 1; indice < variantes.length; indice++) {
+      await tentar(variantes[indice], anguloBase);
+    }
+
+    // 3) Se a leitura ainda estiver fraca, corrige pequenas inclinações.
+    final melhorPontos = tentativas
+        .map((tentativa) => tentativa.pontos)
+        .fold<int>(0, math.max);
+    if (melhorPontos < _pontuacaoBoa) {
+      for (final ajuste in const [-5.0, 5.0]) {
+        await tentar(variantes[0], anguloBase + ajuste);
+      }
     }
   } finally {
     await liberarReconhecedor();
@@ -106,18 +128,99 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
     }
   }
 
-  if (melhor == null) {
+  if (tentativas.isEmpty) {
     throw const FormatException('Não foi possível ler o texto da imagem.');
   }
-  return melhor;
+
+  final melhor = tentativas.reduce((a, b) => b.pontos > a.pontos ? b : a);
+  return LeituraConfiguracaoImagem(
+    configuracao: _combinar(tentativas, melhor),
+    imagemCorrigida: melhor.imagem,
+    rotacaoGraus: melhor.angulo.round(),
+  );
+}
+
+/// Junta o que cada tentativa conseguiu ler.
+ConfiguracaoLida _combinar(List<_Tentativa> tentativas, _Tentativa melhor) {
+  final ordenadas = [...tentativas]
+    ..sort((a, b) => b.pontos.compareTo(a.pontos));
+
+  final votos = <String, _VotosNumeracao>{};
+  for (final tentativa in ordenadas) {
+    for (final dosagem in tentativa.leitura.dosagens) {
+      final chave = _chaveNumeracao(dosagem.numeracao);
+      if (chave.isEmpty) continue;
+      final voto = votos.putIfAbsent(chave, _VotosNumeracao.new);
+      voto.adicionar(
+        dosagem.numeracao,
+        dosagem.dosagemGramas,
+        tentativa.pontos,
+      );
+    }
+  }
+
+  final dosagens = <DosagemImportada>[];
+  for (final voto in votos.values) {
+    final escolhida = voto.escolher();
+    if (escolhida == null) continue;
+    dosagens.add(
+      DosagemImportada(numeracao: voto.numeracao, dosagemGramas: escolhida),
+    );
+  }
+  dosagens.sort((a, b) => compararNumeracaoMatriz(a.numeracao, b.numeracao));
+
+  String? nome;
+  for (final tentativa in ordenadas) {
+    final candidato = tentativa.leitura.nomeModelo?.trim();
+    if (candidato != null && candidato.isNotEmpty) {
+      nome = candidato;
+      break;
+    }
+  }
+
+  double? fluxo;
+  double? pressao;
+  for (final tentativa in ordenadas) {
+    fluxo ??= tentativa.leitura.fluxo;
+    pressao ??= tentativa.leitura.pressao;
+  }
+
+  // O texto mostrado para revisão reúne as linhas de todas as tentativas para
+  // o usuário aproveitar o que cada uma conseguiu enxergar.
+  final linhas = <String>[];
+  final vistos = <String>{};
+  for (final tentativa in ordenadas) {
+    for (final linha in tentativa.leitura.textoReconhecido.split(
+      RegExp(r'\r?\n'),
+    )) {
+      final limpa = linha.trim();
+      if (limpa.isEmpty) continue;
+      if (vistos.add(limpa.toLowerCase())) linhas.add(limpa);
+    }
+  }
+
+  return ConfiguracaoLida(
+    nomeModelo: nome,
+    dosagens: List.unmodifiable(dosagens),
+    fluxo: fluxo,
+    pressao: pressao,
+    textoReconhecido: linhas.join('\n'),
+  );
+}
+
+String _chaveNumeracao(String valor) {
+  return valor.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
 }
 
 /// Ajusta o tamanho: amplia fotos pequenas (texto borrado) e reduz as muito
 /// grandes, que só deixariam a leitura mais lenta.
 img.Image _preparar(img.Image imagem) {
   final maiorLado = math.max(imagem.width, imagem.height);
-  if (maiorLado < _ladoMaiorMinimo) {
-    final escala = _ladoMaior / maiorLado;
+  if (maiorLado == 0) return imagem;
+
+  if (maiorLado < _ladoAlvo) {
+    final escala = math.min(_ladoAlvo / maiorLado, _fatorMaximoAmpliacao);
+    if (escala <= 1.05) return imagem;
     return img.copyResize(
       imagem,
       width: (imagem.width * escala).round(),
@@ -125,8 +228,8 @@ img.Image _preparar(img.Image imagem) {
       interpolation: img.Interpolation.cubic,
     );
   }
-  if (maiorLado > _ladoMaior) {
-    final escala = _ladoMaior / maiorLado;
+  if (maiorLado > _ladoAlvo) {
+    final escala = _ladoAlvo / maiorLado;
     return img.copyResize(
       imagem,
       width: (imagem.width * escala).round(),
@@ -137,22 +240,42 @@ img.Image _preparar(img.Image imagem) {
   return imagem;
 }
 
-/// Realce para fotos de caderno: cinza, contraste esticado e leve nitidez.
+/// Realce para fotos de caderno: cinza, contraste esticado e nitidez.
 img.Image _realcar(img.Image imagem) {
   var saida = img.grayscale(imagem);
   saida = img.normalize(saida, min: 0, max: 255);
-  saida = img.adjustColor(saida, contrast: 1.22, brightness: 1.02);
+  saida = img.adjustColor(saida, contrast: 1.3, brightness: 1.02);
   return img.convolution(
     saida,
     filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0],
-    amount: 0.6,
+    amount: 0.8,
   );
 }
 
-/// Versão em preto e branco, usada como segunda tentativa.
-img.Image _limiarizar(img.Image imagem) {
+/// Versão em preto e branco com limiar local: cada pixel é comparado com a
+/// média da região, o que funciona mesmo com sombra ou papel amarelado.
+img.Image _limiarizarAdaptativo(img.Image imagem) {
   final cinza = img.normalize(img.grayscale(imagem), min: 0, max: 255);
-  return img.luminanceThreshold(cinza, threshold: 0.55);
+  final fundo = img.gaussianBlur(cinza, radius: 12);
+  final saida = img.Image(
+    width: cinza.width,
+    height: cinza.height,
+    numChannels: 3,
+  );
+
+  for (final pixel in cinza) {
+    final media = fundo.getPixel(pixel.x, pixel.y).luminanceNormalized;
+    final tinta = pixel.luminanceNormalized < media * 0.8;
+    final cor = tinta ? 0 : 255;
+    saida.setPixelRgb(pixel.x, pixel.y, cor, cor, cor);
+  }
+  return saida;
+}
+
+/// Versão em preto e branco com limiar global, usada como última tentativa.
+img.Image _limiarizarGlobal(img.Image imagem) {
+  final cinza = img.normalize(img.grayscale(imagem), min: 0, max: 255);
+  return img.luminanceThreshold(cinza, threshold: 0.6);
 }
 
 /// Dá mais peso para leituras que produziram numerações e dosagens plausíveis.
@@ -163,11 +286,61 @@ int _pontuar(ConfiguracaoLida leitura) {
     final numero = double.tryParse(numeracao ?? '');
     final numeracaoPlausivel = numero != null && numero >= 10 && numero <= 70;
     final dosagemPlausivel =
-        dosagem.dosagemGramas >= 10 && dosagem.dosagemGramas <= 5000;
+        dosagem.dosagemGramas >= 30 && dosagem.dosagemGramas <= 5000;
     pontos += numeracaoPlausivel && dosagemPlausivel ? 10 : 1;
   }
   if (leitura.nomeModelo != null) pontos += 4;
   if (leitura.fluxo != null) pontos += 2;
   if (leitura.pressao != null) pontos += 2;
   return pontos;
+}
+
+class _Tentativa {
+  final ConfiguracaoLida leitura;
+  final int pontos;
+  final Uint8List imagem;
+  final double angulo;
+
+  const _Tentativa({
+    required this.leitura,
+    required this.pontos,
+    required this.imagem,
+    required this.angulo,
+  });
+}
+
+class _VotosNumeracao {
+  String numeracao = '';
+  int melhorPontos = -1;
+  final Map<double, int> contagem = {};
+  final Map<double, int> pontosPorValor = {};
+
+  void adicionar(String valor, double dosagem, int pontos) {
+    if (pontos > melhorPontos) {
+      melhorPontos = pontos;
+      numeracao = valor.trim();
+    }
+    contagem.update(dosagem, (atual) => atual + 1, ifAbsent: () => 1);
+    pontosPorValor.update(
+      dosagem,
+      (atual) => math.max(atual, pontos),
+      ifAbsent: () => pontos,
+    );
+  }
+
+  double? escolher() {
+    double? escolhida;
+    var melhorContagem = -1;
+    var melhorPonto = -1;
+    for (final entrada in contagem.entries) {
+      final pontos = pontosPorValor[entrada.key] ?? 0;
+      if (entrada.value > melhorContagem ||
+          (entrada.value == melhorContagem && pontos > melhorPonto)) {
+        escolhida = entrada.key;
+        melhorContagem = entrada.value;
+        melhorPonto = pontos;
+      }
+    }
+    return escolhida;
+  }
 }

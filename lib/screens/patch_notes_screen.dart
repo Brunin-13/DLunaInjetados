@@ -12,6 +12,31 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.4',
+      build: 31,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Leitura de imagem muito mais completa: a foto é ampliada, tratada '
+              'com contraste e testada em várias versões (realce, preto e '
+              'branco e limiar por região). O app junta o que cada tentativa '
+              'conseguiu ler e corrige pequenas inclinações.',
+          'O texto reconhecido para revisão agora reúne as linhas de todas as '
+              'tentativas, facilitando completar o que faltou.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'O APK da atualização agora é baixado em 4 partes ao mesmo tempo, '
+              'aproveitando melhor a internet. Se uma parte falhar, ela '
+              'retoma de onde parou; se o servidor não aceitar, o app volta '
+              'sozinho para o download normal.',
+          'O app não usa mais códigos esquisitos do OCR (como "3524A" ou '
+              '"35i11") como nome do modelo ou dosagem.',
+          'Quando a leitura fica fraca, o app avisa para conferir o texto '
+              'antes de salvar.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.3',
       build: 30,
       data: '05/12/2026',

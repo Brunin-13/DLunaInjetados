@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -65,6 +66,12 @@ class AppUpdateService {
   static const _downloadTimeout = Duration(minutes: 10);
   static const _requestTimeout = Duration(seconds: 30);
   static const _tentativas = 3;
+
+  // O GitHub limita a velocidade por conexão; baixar o APK em 4 partes ao
+  // mesmo tempo costuma ser bem mais rápido. Abaixo deste tamanho não vale a
+  // pena dividir.
+  static const _partesEmParalelo = 4;
+  static const _tamanhoMinimoParaPartes = 5 * 1024 * 1024;
 
   Uri get releasePageUrl => Uri.https(
     'github.com',
@@ -181,9 +188,192 @@ class AppUpdateService {
     return !(codigo.contains('HTTP 4') && !codigo.contains('HTTP 408'));
   }
 
-  /// Baixa o APK em partes: se a conexão cair, a próxima tentativa continua
-  /// do ponto onde parou usando o cabeçalho `Range`.
+  /// Baixa o APK. Tenta primeiro em partes paralelas (mais rápido); se o
+  /// servidor não colaborar, cai para uma conexão única com retomada.
   Future<void> _baixarArquivo(
+    Uri url,
+    File destino, {
+    required void Function(int receivedBytes, int totalBytes) onProgress,
+  }) async {
+    final baixouEmPartes = await _baixarEmPartes(
+      url,
+      destino,
+      onProgress: onProgress,
+    );
+    if (baixouEmPartes) return;
+
+    if (await destino.exists()) await destino.delete();
+    await _baixarArquivoUnico(url, destino, onProgress: onProgress);
+  }
+
+  /// Descobre o tamanho total do APK e se o servidor aceita `Range`.
+  Future<int?> _descobrirTamanho(Uri url) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
+    try {
+      final request = await client.getUrl(url).timeout(_requestTimeout);
+      request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+      request.headers.set(HttpHeaders.acceptHeader, 'application/octet-stream');
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
+      final response = await request.close().timeout(_requestTimeout);
+      if (response.statusCode != HttpStatus.partialContent) return null;
+      final contentRange = response.headers.value('content-range');
+      final total = RegExp(r'/(\d+)$').firstMatch(contentRange ?? '')?.group(1);
+      return int.tryParse(total ?? '');
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Divide o APK em [_partesEmParalelo] faixas e baixa todas ao mesmo tempo.
+  /// Devolve `true` quando o arquivo final ficou completo.
+  Future<bool> _baixarEmPartes(
+    Uri url,
+    File destino, {
+    required void Function(int receivedBytes, int totalBytes) onProgress,
+  }) async {
+    final total = await _descobrirTamanho(url);
+    if (total == null || total < _tamanhoMinimoParaPartes) return false;
+
+    final partes = math.min(_partesEmParalelo, total);
+    final tamanhoParte = (total / partes).ceil();
+    final arquivos = List.generate(
+      partes,
+      (indice) => File('${destino.path}.parte$indice'),
+    );
+
+    try {
+      if (await destino.exists()) await destino.delete();
+      for (final arquivo in arquivos) {
+        if (await arquivo.exists()) await arquivo.delete();
+      }
+
+      final recebidos = List<int>.filled(partes, 0);
+      await Future.wait([
+        for (var indice = 0; indice < partes; indice++)
+          _baixarParte(
+            url,
+            arquivos[indice],
+            inicio: indice * tamanhoParte,
+            fim: math.min(total, (indice + 1) * tamanhoParte) - 1,
+            onBytes: (bytes) {
+              recebidos[indice] = bytes;
+              final soma = recebidos.fold<int>(0, (a, b) => a + b);
+              onProgress(soma, total);
+            },
+          ),
+      ]);
+
+      final sink = destino.openWrite();
+      try {
+        for (final arquivo in arquivos) {
+          await sink.addStream(arquivo.openRead());
+        }
+      } finally {
+        await sink.close();
+      }
+
+      if (await destino.length() != total) {
+        throw const FormatException('O APK baixado está incompleto.');
+      }
+      return true;
+    } catch (_) {
+      // Qualquer falha aqui é recuperável: limpa e tenta a via normal.
+      try {
+        if (await destino.exists()) await destino.delete();
+      } catch (_) {}
+      return false;
+    } finally {
+      for (final arquivo in arquivos) {
+        try {
+          if (await arquivo.exists()) await arquivo.delete();
+        } catch (_) {
+          // A pasta temporária é limpa pelo sistema.
+        }
+      }
+    }
+  }
+
+  /// Baixa uma faixa do APK, retomando de onde parou se a conexão cair.
+  Future<void> _baixarParte(
+    Uri url,
+    File arquivo, {
+    required int inicio,
+    required int fim,
+    required void Function(int bytes) onBytes,
+  }) async {
+    final esperado = fim - inicio + 1;
+    var baixados = await arquivo.exists() ? await arquivo.length() : 0;
+    onBytes(baixados);
+    Object? ultimoErro;
+
+    for (var tentativa = 1; tentativa <= _tentativas; tentativa++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 30);
+      IOSink? sink;
+      try {
+        if (baixados > esperado) {
+          await arquivo.delete();
+          baixados = 0;
+          onBytes(0);
+        }
+        if (baixados == esperado) return;
+
+        final request = await client.getUrl(url).timeout(_requestTimeout);
+        request.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/octet-stream',
+        );
+        request.headers.set(
+          HttpHeaders.rangeHeader,
+          'bytes=${inicio + baixados}-$fim',
+        );
+
+        final response = await request.close().timeout(_requestTimeout);
+        if (response.statusCode != HttpStatus.partialContent) {
+          throw HttpException(
+            'Download da parte falhou (HTTP ${response.statusCode}).',
+            uri: url,
+          );
+        }
+
+        sink = arquivo.openWrite(mode: FileMode.append);
+        await for (final chunk in response.timeout(_downloadTimeout)) {
+          sink.add(chunk);
+          baixados += chunk.length;
+          onBytes(baixados);
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+
+        if (baixados != esperado) {
+          throw const FormatException('Parte do APK incompleta.');
+        }
+        return;
+      } catch (erro) {
+        ultimoErro = erro;
+        await sink?.close();
+        sink = null;
+        baixados = await arquivo.exists() ? await arquivo.length() : 0;
+        onBytes(baixados);
+        if (tentativa < _tentativas) {
+          await Future<void>.delayed(Duration(seconds: tentativa));
+        }
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    throw ultimoErro ?? const AppUpdateException('Falha ao baixar o APK.');
+  }
+
+  /// Baixa o APK em uma conexão só: se a conexão cair, a próxima tentativa
+  /// continua do ponto onde parou usando o cabeçalho `Range`.
+  Future<void> _baixarArquivoUnico(
     Uri url,
     File destino, {
     required void Function(int receivedBytes, int totalBytes) onProgress,

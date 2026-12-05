@@ -1,8 +1,8 @@
 {
-  "version": "1.9.2.3",
-  "build_number": 30,
+  "version": "1.9.2.4",
+  "build_number": 31,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Leitura de configuração por imagem mais precisa: a foto é ampliada e tratada antes do reconhecimento, o app testa as quatro orientações e entende faixas como 33/34 140. Ao reconhecer um modelo que já existe (por exemplo, 2025), as numerações e dosagens vão direto para a configuração desse modelo, com o novo campo Salvar em e escolha automática da injetora vinculada."
+  "release_notes": "Download da atualização em 4 partes ao mesmo tempo, com retomada automática. Leitura de configuração por imagem muito mais completa: foto ampliada, realce, preto e branco, limiar por região, várias orientações e correção de inclinação, juntando o que cada tentativa conseguiu ler. O app não usa mais códigos esquisitos do OCR como modelo ou dosagem e avisa quando a leitura fica fraca."
 }
