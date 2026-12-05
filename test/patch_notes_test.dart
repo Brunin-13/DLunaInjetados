@@ -19,7 +19,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Versão 1.9.0'), findsOneWidget);
+    expect(find.text('Versão 1.9.2.1'), findsOneWidget);
     for (final categoria in CategoriaNovidade.values) {
       expect(find.text(categoria.titulo), findsWidgets);
     }
@@ -28,8 +28,8 @@ void main() {
 
   test('a versão mais recente das notas é a atual do pubspec', () {
     final maisRecente = PatchNotesScreen.versoes.first;
-    expect(maisRecente.versao, '1.9.2');
-    expect(maisRecente.build, 27);
+    expect(maisRecente.versao, '1.9.2.1');
+    expect(maisRecente.build, 28);
     expect(maisRecente.secoes, isNotEmpty);
   });
 

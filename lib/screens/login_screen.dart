@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/db_service.dart';
+import '../services/perfil_service.dart';
 
 /// Tela de login com e-mail e senha via Supabase Auth.
 class LoginScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _senhaController = TextEditingController();
+  final _nomeController = TextEditingController();
   bool _entrando = false;
   bool _mostrarCadastro = false;
   bool _lembrarSenha = false;
@@ -37,6 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _senhaController.dispose();
+    _nomeController.dispose();
     super.dispose();
   }
 
@@ -97,8 +100,13 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _entrar() async {
     final email = _emailController.text.trim();
     final senha = _senhaController.text;
+    final nome = _nomeController.text.trim();
     if (email.isEmpty || senha.isEmpty) {
       setState(() => _erro = 'Informe e-mail e senha.');
+      return;
+    }
+    if (_mostrarCadastro && nome.isEmpty) {
+      setState(() => _erro = 'Informe seu nome para aparecer no aplicativo.');
       return;
     }
     setState(() {
@@ -110,7 +118,11 @@ class _LoginScreenState extends State<LoginScreen> {
         final resposta = await Supabase.instance.client.auth.signUp(
           email: email,
           password: senha,
+          data: {'nome': nome},
         );
+        // O nome digitado no cadastro é o que aparece no app — nunca o e-mail.
+        await DbService.instance.salvarNomeUsuario(nome);
+        await PerfilService.salvarNome(nome);
         if (resposta.session == null) {
           // O projeto exige confirmação de e-mail antes do primeiro acesso.
           if (!mounted) return;
@@ -126,9 +138,19 @@ class _LoginScreenState extends State<LoginScreen> {
           email: email,
           password: senha,
         );
+        // A tabela `perfis` manda: é onde o administrador ajusta os nomes.
+        final nomeRemoto = await PerfilService.sincronizar();
+        if (nomeRemoto == null) {
+          final nomeLocal = await DbService.instance.getNomeUsuario();
+          if (nomeLocal == null || nomeLocal.isEmpty) {
+            // Conta antiga sem perfil: usa o prefixo do e-mail como provisório
+            // e cria a linha para o administrador corrigir depois.
+            final provisorio = email.split('@').first;
+            await DbService.instance.salvarNomeUsuario(provisorio);
+            await PerfilService.salvarNome(provisorio);
+          }
+        }
       }
-      // Nome de exibição para carimbar registros (opcional).
-      await DbService.instance.salvarNomeUsuario(email.split('@').first);
       await _salvarCredenciais(_lembrarSenha);
       if (!mounted) return;
       // O AppRouter escuta o login e troca para a Home automaticamente.
@@ -233,6 +255,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 24),
+                      if (modoCadastro) ...[
+                        TextField(
+                          controller: _nomeController,
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          maxLength: 30,
+                          decoration: const InputDecoration(
+                            labelText: 'Seu nome',
+                            helperText:
+                                'É o nome que aparece nas anotações e registros',
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                            counterText: '',
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       TextField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,

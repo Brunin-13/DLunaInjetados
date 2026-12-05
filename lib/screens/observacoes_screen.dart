@@ -1788,21 +1788,20 @@ class _BotaoVoto extends StatelessWidget {
       child: Tooltip(
         message: selecionado ? 'Remover: $dica' : dica,
         child: ConstrainedBox(
-          // Área de toque mínima recomendada (48 dp), importante no uso com
-          // uma mão e no chão de fábrica.
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          // Pílula compacta: fica na mesma linha do autor e da data, sem
+          // esticar para a largura toda do cartão.
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 38),
           child: InkWell(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(19),
             onTap: onTap,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: selecionado
                     ? cores.primary.withValues(alpha: 0.12)
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(19),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1810,10 +1809,10 @@ class _BotaoVoto extends StatelessWidget {
                 children: [
                   Icon(
                     selecionado ? (iconeSelecionado ?? icone) : icone,
-                    size: 18,
+                    size: 16,
                     color: cor,
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 3),
                   Text(
                     '$total',
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(

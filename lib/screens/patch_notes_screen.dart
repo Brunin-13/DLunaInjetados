@@ -12,6 +12,34 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.1',
+      build: 28,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Aviso de atualização na tela Início, com o botão "Ver" para abrir a '
+              'tela de Atualizações e um botão para esconder o aviso.',
+          'O download do APK agora retoma de onde parou quando a conexão cai, '
+              'tentando até 3 vezes antes de mostrar erro.',
+          'No cadastro de conta, um campo "Seu nome" define como a pessoa '
+              'aparece no app — o e-mail não é mais usado como nome.',
+          'Os nomes ficam na tabela `perfis` do banco, que o administrador '
+              'pode editar pelo SQL Editor.',
+          'Conta sem nome recebe um aviso com a opção de criar o nome na hora.',
+          'Diagnóstico de sincronização e Ver conflitos de sincronização agora '
+              'também estão em Configurações.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Botões de curtir e não curtir das anotações ficaram compactos, na '
+              'mesma linha do autor e da data.',
+          'Mensagens de erro de atualização deixaram de mostrar o endereço '
+              'completo do GitHub e agora explicam o que fazer.',
+          'Entrar em uma conta existente não troca mais o nome pelo prefixo do '
+              'e-mail.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2',
       build: 27,
       data: '05/12/2026',

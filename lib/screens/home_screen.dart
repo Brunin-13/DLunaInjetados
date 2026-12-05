@@ -6,11 +6,12 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/app_tabs.dart';
 import '../config/paleta.dart';
+import '../models/app_release.dart';
 import '../utils/haptics.dart';
 import '../services/app_update_service.dart';
 import '../services/db_service.dart';
+import '../services/perfil_service.dart';
 import '../services/sync_service.dart';
-import '../widgets/update_download_dialog.dart';
 import 'injetoras_screen.dart';
 import 'modelos_screen.dart';
 import 'historico_screen.dart';
@@ -43,7 +44,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _sincronizando = false;
   bool _sincronizacaoSolicitada = false;
   bool _verificandoAtualizacao = false;
-  bool _dialogAtualizacaoExibido = false;
+  bool _avisoNomeExibido = false;
+  AppRelease? _atualizacaoDisponivel;
+  bool _avisoAtualizacaoOculto = false;
   int _pendenciasSync = 0;
   int _conflitosPendentes = 0;
   DateTime? _ultimaSincronizacao;
@@ -236,15 +239,102 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final nome = await DbService.instance.getNomeUsuario();
     if (!mounted) return;
     setState(() => _nomeUsuario = nome ?? '');
-    if (nome != null && nome.isNotEmpty) {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        unawaited(_verificarAtualizacao());
-      }
-      unawaited(_mostrarBoasVindasSeNecessario());
-      await _sincronizar();
-    } else {
+    await _atualizarNomeDoPerfil();
+    if (!mounted) return;
+    if (_nomeUsuario.isEmpty) {
+      unawaited(_avisarNomeAusente());
       await _carregarStatusSync();
+      return;
     }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_verificarAtualizacao());
+    }
+    unawaited(_mostrarBoasVindasSeNecessario());
+    await _sincronizar();
+  }
+
+  /// O nome oficial fica na tabela `perfis`. Se o administrador trocar por
+  /// SQL, o aparelho recebe o novo nome na próxima abertura do app.
+  Future<void> _atualizarNomeDoPerfil() async {
+    final remoto = await PerfilService.sincronizar();
+    if (!mounted || remoto == null || remoto == _nomeUsuario) return;
+    setState(() => _nomeUsuario = remoto);
+  }
+
+  /// Contas antigas que ainda não têm nome em `perfis` recebem este aviso uma
+  /// vez por sessão, com a opção de criar o nome na hora.
+  Future<void> _avisarNomeAusente() async {
+    if (_avisoNomeExibido || _nomeUsuario.isNotEmpty || !mounted) return;
+    _avisoNomeExibido = true;
+    final criar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.badge_outlined),
+            SizedBox(width: 8),
+            Flexible(child: Text('Falta o seu nome')),
+          ],
+        ),
+        content: const Text(
+          'Sua conta ainda não tem um nome de exibição. Sem ele, suas '
+          'anotações, votos e registros aparecem como "Sem nome".\n\n'
+          'Você pode criar agora ou pedir ao administrador para definir em '
+          'Configurações do banco (tabela perfis).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Criar nome'),
+          ),
+        ],
+      ),
+    );
+    if (criar == true) await _criarNomeInicial();
+  }
+
+  Future<void> _criarNomeInicial() async {
+    final nome = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final controlador = TextEditingController(text: _nomeUsuario);
+        return AlertDialog(
+          title: const Text('Seu nome'),
+          content: TextField(
+            controller: controlador,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 30,
+            decoration: const InputDecoration(
+              labelText: 'Como você aparece para a equipe',
+              hintText: 'Ex.: Bruno',
+              counterText: '',
+            ),
+            onSubmitted: (valor) => Navigator.pop(context, valor),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controlador.text),
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    );
+    final limpo = nome?.trim() ?? '';
+    if (limpo.isEmpty || !mounted) return;
+    await DbService.instance.salvarNomeUsuario(limpo);
+    await PerfilService.salvarNome(limpo);
+    if (!mounted) return;
+    setState(() => _nomeUsuario = limpo);
   }
 
   Future<void> _mostrarBoasVindasSeNecessario() async {
@@ -715,65 +805,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
         return;
       }
-      if (_dialogAtualizacaoExibido) return;
 
-      _dialogAtualizacaoExibido = true;
-      final atualizar = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Atualização disponível'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Versão ${release.version}'),
-              if (release.releaseNotes.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(release.releaseNotes),
-              ],
-              const SizedBox(height: 12),
-              const Text(
-                'O Android pedirá confirmação para instalar. Seus dados locais '
-                'permanecem no aparelho.',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Depois'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Atualizar'),
-            ),
-          ],
-        ),
+      final ocultada = await DbService.instance.lerConfiguracao(
+        'atualizacao_ocultada',
       );
-      if (atualizar != true || !mounted) return;
-
-      final instaladorAberto = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => UpdateDownloadDialog(release: release),
-      );
-      if (instaladorAberto == true && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Confirme a atualização na tela do Android.'),
-          ),
-        );
+      if (!mounted) return;
+      setState(() {
+        _atualizacaoDisponivel = release;
+        _avisoAtualizacaoOculto = ocultada == '${release.buildNumber}';
+      });
+      if (manual) {
+        await _abrirAtualizacoes();
       }
     } on Exception catch (erro) {
       debugPrint('Não foi possível verificar atualizações: $erro');
       if (manual && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Falha ao verificar atualização: $erro')),
+          SnackBar(
+            content: Text(mensagemDeErroDeAtualizacao(erro)),
+            action: SnackBarAction(
+              label: 'Tentar',
+              onPressed: () => _verificarAtualizacao(manual: true),
+            ),
+          ),
         );
       }
     } finally {
       _verificandoAtualizacao = false;
     }
+  }
+
+  /// Esconde o aviso de atualização neste build. O menu "Verificar
+  /// atualizações" continua disponível para instalar quando quiser.
+  Future<void> _ocultarAvisoAtualizacao() async {
+    final release = _atualizacaoDisponivel;
+    if (release == null) return;
+    setState(() => _avisoAtualizacaoOculto = true);
+    await DbService.instance.salvarConfiguracao(
+      'atualizacao_ocultada',
+      '${release.buildNumber}',
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Aviso ocultado. Você pode atualizar em Configurações → '
+          'Atualizações.',
+        ),
+      ),
+    );
   }
 
   Future<void> _abrirCadastroInjetora() async {
@@ -921,6 +1001,69 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: const Text('Entendi'),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Faixa de aviso exibida na aba Início quando há uma versão nova publicada.
+  Widget _avisoAtualizacao(AppRelease release) {
+    final cores = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Material(
+        color: cores.primaryContainer,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _abrirAtualizacoes,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.system_update_rounded,
+                  color: cores.onPrimaryContainer,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Atualização disponível: ${release.version}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: cores.onPrimaryContainer,
+                        ),
+                      ),
+                      Text(
+                        'Toque para ver as novidades e instalar',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cores.onPrimaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: _abrirAtualizacoes,
+                  child: const Text('Ver'),
+                ),
+                IconButton(
+                  tooltip: 'Ocultar aviso',
+                  onPressed: _ocultarAvisoAtualizacao,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  color: cores.onPrimaryContainer,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1114,13 +1257,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1240),
-                  child: IndexedStack(
-                    index: _indiceAtual,
+                  child: Column(
                     children: [
-                      for (var i = 0; i < _telas.length; i++)
-                        _abasIniciadas.contains(i)
-                            ? _telas[i]
-                            : const SizedBox.shrink(),
+                      if (_indiceAtual == 0 &&
+                          _atualizacaoDisponivel != null &&
+                          !_avisoAtualizacaoOculto)
+                        _avisoAtualizacao(_atualizacaoDisponivel!),
+                      Expanded(
+                        child: IndexedStack(
+                          index: _indiceAtual,
+                          children: [
+                            for (var i = 0; i < _telas.length; i++)
+                              _abasIniciadas.contains(i)
+                                  ? _telas[i]
+                                  : const SizedBox.shrink(),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),

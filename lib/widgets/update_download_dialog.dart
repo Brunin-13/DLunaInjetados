@@ -25,6 +25,11 @@ class _UpdateDownloadDialogState extends State<UpdateDownloadDialog> {
   }
 
   Future<void> _download() async {
+    setState(() {
+      _error = null;
+      _receivedBytes = 0;
+      _totalBytes = 0;
+    });
     try {
       final result = await AppUpdateService.instance.downloadAndOpenInstaller(
         widget.release,
@@ -37,13 +42,15 @@ class _UpdateDownloadDialogState extends State<UpdateDownloadDialog> {
         },
       );
       if (result.type != ResultType.done) {
-        throw Exception(
+        throw AppUpdateException(
           'Não foi possível abrir o instalador: ${result.message}',
         );
       }
       if (mounted) Navigator.of(context).pop(true);
-    } on Exception catch (erro) {
-      if (mounted) setState(() => _error = erro.toString());
+    } catch (erro) {
+      if (mounted) {
+        setState(() => _error = mensagemDeErroDeAtualizacao(erro));
+      }
     }
   }
 
@@ -81,13 +88,25 @@ class _UpdateDownloadDialogState extends State<UpdateDownloadDialog> {
                 ),
               ],
             )
-          : SelectableText(_error!),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.cloud_off_rounded, size: 40),
+                const SizedBox(height: 12),
+                Text(_error!, textAlign: TextAlign.center),
+              ],
+            ),
       actions: [
-        if (_error != null)
+        if (_error != null) ...[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Fechar'),
           ),
+          FilledButton(
+            onPressed: _download,
+            child: const Text('Tentar novamente'),
+          ),
+        ],
       ],
     );
   }

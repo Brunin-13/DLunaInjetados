@@ -3,6 +3,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/sync_service.dart';
 import 'atualizacoes_screen.dart';
+import 'conflitos_screen.dart';
 import 'diagnostico_sync_screen.dart';
 import 'patch_notes_screen.dart';
 
@@ -165,6 +166,23 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const DiagnosticoSyncScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.sync_problem_rounded),
+                      title: const Text('Ver conflitos de sincronização'),
+                      subtitle: const Text(
+                        'Registros que divergiram entre o aparelho e a nuvem',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ConflitosScreen(),
                         ),
                       ),
                     ),

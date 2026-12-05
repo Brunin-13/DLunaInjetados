@@ -98,24 +98,7 @@ class _AtualizacoesScreenState extends State<AtualizacoesScreen> {
     }
   }
 
-  String _mensagemErro(Object erro) {
-    final texto = erro.toString();
-    if (texto.contains('SocketException') ||
-        texto.contains('Failed host lookup') ||
-        texto.contains('Network is unreachable')) {
-      return 'Sem conexão com a internet. Verifique a rede e tente de novo.';
-    }
-    if (texto.contains('TimeoutException')) {
-      return 'A verificação demorou demais. Tente novamente.';
-    }
-    if (texto.contains('HTTP 404')) {
-      return 'Ainda não há uma versão publicada para baixar.';
-    }
-    if (texto.contains('FormatException')) {
-      return 'O arquivo de atualização veio inválido. Tente novamente.';
-    }
-    return 'Não foi possível verificar agora. Tente novamente em instantes.';
-  }
+  String _mensagemErro(Object erro) => mensagemDeErroDeAtualizacao(erro);
 
   @override
   Widget build(BuildContext context) {

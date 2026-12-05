@@ -40,17 +40,17 @@ O app procura `latest.json` e o APK nos assets da **release mais recente** do Gi
 
 Fluxo normal (automático):
 
-1. Altere `version` e o build em `pubspec.yaml` (o número depois do `+` **sempre aumenta**, ex.: `1.9.1+26`).
+1. Altere `version` e o build em `pubspec.yaml` (o número depois do `+` **sempre aumenta**, ex.: `1.9.2+28`). O Flutter aceita só 3 números antes do `+`; a versão exibida no APK vem da tag, então **tags com 4 partes funcionam** (ex.: `v1.9.2.1`).
 2. Atualize as notas em `updates/latest.json` e em `lib/screens/patch_notes_screen.dart`.
 3. Commit e push na `main`.
 4. Crie e envie a tag:
    ```powershell
-   git tag v1.9.1
-   git push origin v1.9.1
+   git tag v1.9.2.1
+   git push origin v1.9.2.1
    ```
-5. O workflow `.github/workflows/release.yml` roda os testes, gera o APK **arm64-v8a** assinado, cria o `latest.json` e publica os dois na release.
+5. O workflow `.github/workflows/release.yml` roda os testes, gera o APK **arm64-v8a** assinado com a versão da tag (`--build-name`), cria o `latest.json` e publica os dois na release.
 
-O app verifica a versão ao abrir e pelo menu **Verificar atualizações**. Se o build do manifesto for maior que o instalado, ele baixa `DLunaInjetados-arm64-v8a.apk` e abre o instalador do Android.
+O app verifica a versão ao abrir, mostra um aviso na aba **Início** (com botão para esconder) e pelo menu **Verificar atualizações**. Se o build do manifesto for maior que o instalado, ele baixa `DLunaInjetados-arm64-v8a.apk`, retomando o download se a conexão cair, e abre o instalador do Android.
 
 **Assinatura:** a atualização só instala por cima se o APK novo tiver a mesma chave do instalado. Ao trocar de chave, é preciso sincronizar os dados, desinstalar a versão antiga e instalar a nova **uma única vez**. Depois disso, as próximas atualizações funcionam pelo botão.
 
@@ -259,10 +259,20 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - Para projetos existentes, execute `supabase/migrations/20261201_materiais_aquecimento_modelo.sql`. Ela cria o catálogo de materiais e migra os aquecimentos antigos por numeração para o nível de injetora + modelo.
 - Execute `supabase/migrations/20261204_observacoes_votos.sql` e `supabase/migrations/20261205_observacoes_votos_usuarios.sql` para habilitar a votação 👍👎 das Anotações. A segunda migração guarda o voto de cada pessoa e evita votos repetidos.
 - Se você já executou `supabase/migrations/20261130_require_supabase_auth.sql`, execute `supabase/migrations/20261130_restore_anon_sync.sql` para permitir novamente a sincronização sem login. Não execute a migração `require_supabase_auth.sql` para esta versão.
+- Execute `supabase/migrations/20261207_perfis_nomes.sql` para criar a tabela `perfis` (nome de exibição de cada conta), o gatilho que cria o perfil no cadastro e o preenchimento das contas existentes com o prefixo do e-mail.
 
 #### 3. Identificação dos operadores
-- Na primeira abertura, cada operador informa apenas o nome que deseja ver nos registros.
-- O nome fica salvo localmente no aparelho e não é uma credencial nem uma restrição de acesso aos dados.
+- No cadastro, o campo **Seu nome** define como a pessoa aparece nas anotações, votos e registros. O e-mail serve só para entrar.
+- O nome oficial fica na tabela `perfis`. Para trocar, rode no **SQL Editor**:
+  ```sql
+  SELECT p.id, u.email, p.nome
+    FROM public.perfis p
+    JOIN auth.users u ON u.id = p.id
+   ORDER BY p.nome;
+
+  UPDATE public.perfis SET nome = 'Bruno' WHERE id = '<id-do-usuario>';
+  ```
+- O app busca o nome em `perfis` ao entrar e ao abrir; se a conta não tiver nome, mostra o aviso **Falta o seu nome** com a opção de criar na hora.
 - A chave publicável do Supabase não é um segredo. As policies anônimas permitem leitura e alterações nos dados compartilhados, então não use esta configuração para dados confidenciais.
 
 #### 4. Configurar o app

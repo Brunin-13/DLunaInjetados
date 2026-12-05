@@ -1,8 +1,8 @@
 {
-  "version": "1.9.2",
-  "build_number": 27,
+  "version": "1.9.2.1",
+  "build_number": 28,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Remove a opção Trocar nome do menu (o nome vem da conta; ajustes devem ser feitos no banco) e os atalhos Configurações e Como usar o aplicativo apenas da seção Mais; os dois continuam no menu do topo. O aviso de nome vazio nas Anotações agora só orienta a pedir o ajuste ao administrador."
+  "release_notes": "Aviso de atualização na tela Início, com botão Ver e botão para esconder. No cadastro, o campo Seu nome define como a pessoa aparece no app, e os nomes ficam na tabela perfis do banco para o administrador editar por SQL. Contas sem nome recebem um aviso com opção de criar na hora. O download do APK retoma de onde parou, tenta até 3 vezes e mostra mensagens de erro claras. Botões de curtir e não curtir das anotações ficaram compactos, e Diagnóstico e Conflitos de sincronização estão também em Configurações."
 }
