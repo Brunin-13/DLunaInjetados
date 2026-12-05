@@ -2,7 +2,6 @@
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
-pubspec.lock
 build/
 dist/
 .idea/
@@ -23,4 +22,3 @@ ios/*.mobileprovision
 *.rar
 temp_read.py
 .vscode/
-lib/config/supabase_config.dart

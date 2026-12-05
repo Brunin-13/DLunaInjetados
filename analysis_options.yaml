@@ -18,6 +18,8 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Plugin local (dependency_overrides), não faz parte do app.
+    - third_party/**
 
 linter:
   # The lint rules applied to this project can be customized in the
