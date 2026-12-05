@@ -12,6 +12,32 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.3',
+      build: 30,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Ao ler uma configuração por imagem, se o modelo reconhecido já '
+              'existir (por exemplo, 2025), as numerações e dosagens vão '
+              'direto para a configuração desse modelo.',
+          'Novo campo "Salvar em" para escolher um modelo já cadastrado ou '
+              'criar um modelo novo.',
+          'A injetora do modelo é escolhida automaticamente quando houver '
+              'apenas uma vinculada.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Leitura de imagem bem mais precisa: a foto é ampliada, ganha '
+              'contraste e nitidez antes do reconhecimento.',
+          'O app testa as quatro orientações da foto e usa a que reconheceu '
+              'melhor.',
+          'Numerações escritas em faixa, como "33/34 140", são separadas em '
+              'duas numerações.',
+          'Aceita seta e mais separadores entre numeração e dosagem, e ignora '
+              'números soltos que não sejam dosagem.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.2',
       build: 29,
       data: '05/12/2026',

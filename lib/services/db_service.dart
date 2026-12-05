@@ -904,6 +904,21 @@ class DbService {
     return List.generate(maps.length, (i) => Injetora.fromMap(maps[i]));
   }
 
+  /// Injetoras que já têm vínculo com o modelo, usadas para escolher
+  /// automaticamente onde salvar uma configuração lida de imagem.
+  Future<List<Injetora>> getInjetorasDoModelo(String modeloId) async {
+    final db = await database;
+    final maps = await db.rawQuery(
+      'SELECT i.* FROM injetoras i '
+      'INNER JOIN injetora_modelos im ON im.injetora_id = i.id '
+      'WHERE im.modelo_id = ? AND im.deletado_em IS NULL '
+      'AND i.deletado_em IS NULL '
+      'ORDER BY i.nome ASC',
+      [modeloId],
+    );
+    return List.generate(maps.length, (i) => Injetora.fromMap(maps[i]));
+  }
+
   Future<void> registrarAberturaInjetora(String injetoraId) async {
     final chave = 'acessos_injetora_$injetoraId';
     final valorAtual = await lerConfiguracao(chave);
@@ -1875,9 +1890,11 @@ class DbService {
     required String nomeUsuario,
     double? fluxo,
     double? pressao,
+    String? modeloId,
   }) async {
     final nome = nomeModelo.trim();
-    if (nome.isEmpty) {
+    final temModeloEscolhido = modeloId != null && modeloId.isNotEmpty;
+    if (nome.isEmpty && !temModeloEscolhido) {
       throw ArgumentError.value(nomeModelo, 'nomeModelo', 'Não pode ser vazio');
     }
     if (dosagens.isEmpty) {
@@ -1943,21 +1960,34 @@ class DbService {
         orderBy: 'criado_em ASC',
       );
       Map<String, dynamic>? modeloExistente;
-      for (final modelo in modelos) {
-        if (normalizarNome(modelo['nome']?.toString() ?? '') ==
-            normalizarNome(nome)) {
-          modeloExistente = modelo;
-          break;
+      if (modeloId != null && modeloId.isNotEmpty) {
+        // O modelo escolhido na tela manda: nada de criar um parecido.
+        for (final modelo in modelos) {
+          if (modelo['id']?.toString() == modeloId) {
+            modeloExistente = modelo;
+            break;
+          }
+        }
+        if (modeloExistente == null) {
+          throw StateError('O modelo selecionado não está mais disponível.');
+        }
+      } else {
+        for (final modelo in modelos) {
+          if (normalizarNome(modelo['nome']?.toString() ?? '') ==
+              normalizarNome(nome)) {
+            modeloExistente = modelo;
+            break;
+          }
         }
       }
 
       final agora = DateTime.now().millisecondsSinceEpoch;
       final modeloCriado = modeloExistente == null;
-      final modeloId = modeloExistente?['id']?.toString() ?? _uuid.v4();
+      final modeloIdFinal = modeloExistente?['id']?.toString() ?? _uuid.v4();
 
       if (modeloCriado) {
         await txn.insert('modelos_sapato', {
-          'id': modeloId,
+          'id': modeloIdFinal,
           'nome': nome,
           'criado_em': agora,
           'atualizado_em': agora,
@@ -1967,7 +1997,7 @@ class DbService {
           txn,
           tipo: 'modelo',
           tabela: 'modelos_sapato',
-          registroId: modeloId,
+          registroId: modeloIdFinal,
           campo: 'criacao',
           valorNovo: nome,
           contexto: 'Importado de uma imagem',
@@ -1980,13 +2010,13 @@ class DbService {
         'injetora_modelos',
         columns: ['injetora_id'],
         where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
-        whereArgs: [injetoraId, modeloId],
+        whereArgs: [injetoraId, modeloIdFinal],
         limit: 1,
       );
       if (vinculos.isEmpty) {
         await txn.insert('injetora_modelos', {
           'injetora_id': injetoraId,
-          'modelo_id': modeloId,
+          'modelo_id': modeloIdFinal,
           'criado_em': agora,
           'atualizado_em': agora,
           'sincronizado': 0,
@@ -1996,7 +2026,7 @@ class DbService {
       final calcados = await txn.query(
         'calcados',
         where: 'modelo_id = ? AND deletado_em IS NULL',
-        whereArgs: [modeloId],
+        whereArgs: [modeloIdFinal],
       );
       final calcadoIds = <String, String>{};
       for (final calcado in calcados) {
@@ -2016,7 +2046,7 @@ class DbService {
           calcadoId = _uuid.v4();
           await txn.insert('calcados', {
             'id': calcadoId,
-            'modelo_id': modeloId,
+            'modelo_id': modeloIdFinal,
             'numeracao': item.numeracao.trim(),
             'criado_em': agora,
             'atualizado_em': agora,
@@ -2080,7 +2110,7 @@ class DbService {
           'calcados',
           columns: ['id'],
           where: 'modelo_id = ? AND deletado_em IS NULL',
-          whereArgs: [modeloId],
+          whereArgs: [modeloIdFinal],
         );
         for (final calcado in todosCalcados) {
           final calcadoId = calcado['id'].toString();
@@ -2133,7 +2163,7 @@ class DbService {
       }
 
       return ResultadoImportacaoConfiguracao(
-        modeloId: modeloId,
+        modeloId: modeloIdFinal,
         modeloCriado: modeloCriado,
         numeracoesCriadas: numeracoesCriadas,
         dosagensCriadas: dosagensCriadas,

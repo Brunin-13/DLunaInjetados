@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -21,11 +22,22 @@ class LeituraConfiguracaoImagem {
   });
 }
 
-/// Lê a foto tentando as quatro orientações possíveis e devolve a que o
-/// reconhecedor conseguiu interpretar melhor.
+// Lado maior usado no pré-processamento. O ML Kit reduz a imagem de qualquer
+// forma; perto de 1800 px o texto pequeno já fica legível e o processamento
+// continua rápido no celular.
+const _ladoMaior = 1800;
+const _ladoMaiorMinimo = 1200;
+
+// Pontuação a partir da qual a leitura é considerada boa o bastante para não
+// testar as outras orientações (cada numeração plausível soma 10 pontos).
+const _pontuacaoBoa = 30;
+
+/// Lê a foto tentando as orientações possíveis e devolve a que o reconhecedor
+/// interpretou melhor.
 ///
-/// Isso resolve o caso mais comum de caderno fotografado deitado, em que o
-/// ML Kit praticamente não reconhece o texto.
+/// O primeiro teste usa a imagem realçada. Se mesmo assim nada de útil for
+/// encontrado, tenta uma versão em preto e branco (limiar), que costuma ajudar
+/// quando a foto está sem contraste ou com sombra.
 Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   String caminho,
 ) async {
@@ -35,8 +47,9 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
     throw const FormatException('Não foi possível abrir a imagem escolhida.');
   }
 
-  // O realce é feito uma vez só; girar a imagem já realçada é bem mais rápido.
-  final base = _realcar(_redimensionar(img.bakeOrientation(original)));
+  final preparada = _preparar(img.bakeOrientation(original));
+  final variantes = <img.Image>[_realcar(preparada), _limiarizar(preparada)];
+
   final pasta = await getTemporaryDirectory();
   final arquivos = <File>[];
 
@@ -44,32 +57,45 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   var melhorPontuacao = -1;
 
   try {
-    for (final angulo in const [0, 90, 180, 270]) {
-      final girada = img.copyRotate(base, angle: angulo);
-      final bytesJpeg = img.encodeJpg(girada, quality: 92);
-      final arquivo = File(
-        p.join(
-          pasta.path,
-          'configuracao_${DateTime.now().microsecondsSinceEpoch}_$angulo.jpg',
-        ),
-      );
-      arquivos.add(arquivo);
-      await arquivo.writeAsBytes(bytesJpeg);
+    for (var v = 0; v < variantes.length; v++) {
+      final base = variantes[v];
+      // A primeira tentativa testa as quatro rotações. As seguintes repetem
+      // apenas a melhor rotação já encontrada.
+      final angulos = v == 0
+          ? const [0, 90, 270, 180]
+          : [melhor?.rotacaoGraus ?? 0];
 
-      final texto = await reconhecerTextoDaImagem(arquivo.path);
-      final leitura = analisarTextoConfiguracao(texto);
-      final pontos = _pontuar(leitura);
-
-      if (pontos > melhorPontuacao) {
-        melhorPontuacao = pontos;
-        melhor = LeituraConfiguracaoImagem(
-          configuracao: leitura,
-          imagemCorrigida: bytesJpeg,
-          rotacaoGraus: angulo,
+      for (final angulo in angulos) {
+        final girada = angulo == 0 ? base : img.copyRotate(base, angle: angulo);
+        final bytesJpeg = img.encodeJpg(girada, quality: 92);
+        final arquivo = File(
+          p.join(
+            pasta.path,
+            'configuracao_${DateTime.now().microsecondsSinceEpoch}_'
+            '${angulo}_$v.jpg',
+          ),
         );
+        arquivos.add(arquivo);
+        await arquivo.writeAsBytes(bytesJpeg);
+
+        final texto = await reconhecerTextoDaImagem(arquivo.path);
+        final leitura = analisarTextoConfiguracao(texto);
+        final pontos = _pontuar(leitura);
+
+        if (pontos > melhorPontuacao) {
+          melhorPontuacao = pontos;
+          melhor = LeituraConfiguracaoImagem(
+            configuracao: leitura,
+            imagemCorrigida: bytesJpeg,
+            rotacaoGraus: angulo,
+          );
+        }
+        if (melhorPontuacao >= _pontuacaoBoa) break;
       }
+      if (melhorPontuacao >= _pontuacaoBoa) break;
     }
   } finally {
+    await liberarReconhecedor();
     for (final arquivo in arquivos) {
       try {
         if (await arquivo.exists()) await arquivo.delete();
@@ -86,21 +112,47 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   return melhor;
 }
 
-img.Image _redimensionar(img.Image imagem) {
-  final maiorLado = imagem.width > imagem.height ? imagem.width : imagem.height;
-  if (maiorLado <= 2400) return imagem;
-  final escala = 2400 / maiorLado;
-  return img.copyResize(
-    imagem,
-    width: (imagem.width * escala).round(),
-    height: (imagem.height * escala).round(),
-    interpolation: img.Interpolation.average,
+/// Ajusta o tamanho: amplia fotos pequenas (texto borrado) e reduz as muito
+/// grandes, que só deixariam a leitura mais lenta.
+img.Image _preparar(img.Image imagem) {
+  final maiorLado = math.max(imagem.width, imagem.height);
+  if (maiorLado < _ladoMaiorMinimo) {
+    final escala = _ladoMaior / maiorLado;
+    return img.copyResize(
+      imagem,
+      width: (imagem.width * escala).round(),
+      height: (imagem.height * escala).round(),
+      interpolation: img.Interpolation.cubic,
+    );
+  }
+  if (maiorLado > _ladoMaior) {
+    final escala = _ladoMaior / maiorLado;
+    return img.copyResize(
+      imagem,
+      width: (imagem.width * escala).round(),
+      height: (imagem.height * escala).round(),
+      interpolation: img.Interpolation.average,
+    );
+  }
+  return imagem;
+}
+
+/// Realce para fotos de caderno: cinza, contraste esticado e leve nitidez.
+img.Image _realcar(img.Image imagem) {
+  var saida = img.grayscale(imagem);
+  saida = img.normalize(saida, min: 0, max: 255);
+  saida = img.adjustColor(saida, contrast: 1.22, brightness: 1.02);
+  return img.convolution(
+    saida,
+    filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0],
+    amount: 0.6,
   );
 }
 
-img.Image _realcar(img.Image imagem) {
-  final cinza = img.grayscale(imagem);
-  return img.adjustColor(cinza, contrast: 1.18, brightness: 1.03);
+/// Versão em preto e branco, usada como segunda tentativa.
+img.Image _limiarizar(img.Image imagem) {
+  final cinza = img.normalize(img.grayscale(imagem), min: 0, max: 255);
+  return img.luminanceThreshold(cinza, threshold: 0.55);
 }
 
 /// Dá mais peso para leituras que produziram numerações e dosagens plausíveis.

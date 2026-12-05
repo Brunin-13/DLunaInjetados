@@ -5,10 +5,12 @@ import 'package:image_picker/image_picker.dart';
 import '../config/unidades.dart';
 import '../models/dosagem_importada.dart';
 import '../models/injetora.dart';
+import '../models/modelo_sapato.dart';
 import '../services/configuracao_text_parser.dart';
 import '../services/db_service.dart';
 import '../services/importar_configuracao_imagem.dart';
 import '../services/sync_service.dart';
+import '../utils/configuracao_geral_campos.dart';
 import '../widgets/seletor_opcao.dart';
 
 class ImportarConfiguracaoScreen extends StatefulWidget {
@@ -30,8 +32,11 @@ class _ImportarConfiguracaoScreenState
 
   List<Injetora> _injetoras = [];
   String? _injetoraId;
+  List<ModeloSapato> _modelos = [];
+  String? _modeloId;
   Uint8List? _imagemBytes;
   String? _erroInjetoras;
+  String? _avisoModelos;
   bool _carregandoInjetoras = true;
   bool _reconhecendo = false;
   bool _salvando = false;
@@ -41,6 +46,22 @@ class _ImportarConfiguracaoScreenState
     super.initState();
     _adicionarLinha();
     _carregarInjetoras();
+    _carregarModelos();
+  }
+
+  Future<void> _carregarModelos() async {
+    try {
+      final modelos = await DbService.instance.getModelos();
+      if (!mounted) return;
+      setState(() => _modelos = modelos);
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _avisoModelos =
+            'Não foi possível listar os modelos existentes. A importação '
+            'vai criar um modelo novo.';
+      });
+    }
   }
 
   Future<void> _carregarInjetoras() async {
@@ -84,6 +105,7 @@ class _ImportarConfiguracaoScreenState
         _aplicarLeitura(leitura.configuracao);
         _reconhecendo = false;
       });
+      await _ajustarModeloReconhecido();
 
       if (leitura.configuracao.dosagens.isEmpty) {
         _mostrarMensagem(
@@ -102,6 +124,7 @@ class _ImportarConfiguracaoScreenState
     _textoController.text = leitura.textoReconhecido;
     if (leitura.nomeModelo != null) {
       _nomeModeloController.text = leitura.nomeModelo!;
+      _vincularModeloPeloNome(leitura.nomeModelo);
     }
     if (leitura.fluxo != null) {
       _fluxoController.text = _formatarDosagem(leitura.fluxo!);
@@ -112,15 +135,84 @@ class _ImportarConfiguracaoScreenState
     _substituirLinhas(leitura.dosagens);
   }
 
-  void _reanalisarTexto() {
+  /// Se o nome lido for igual ao de um modelo já cadastrado (por exemplo
+  /// "2025"), seleciona esse modelo para as dosagens caírem na configuração
+  /// dele em vez de criar outro.
+  void _vincularModeloPeloNome(String? nome) {
+    if (nome == null || nome.trim().isEmpty || _modelos.isEmpty) return;
+    final chave = normalizarNomeParametro(nome);
+    if (chave.isEmpty) return;
+    for (final modelo in _modelos) {
+      if (modelo.id == null) continue;
+      final nomeModelo = normalizarNomeParametro(modelo.nome);
+      final codigoModelo = modelo.codigo == null
+          ? ''
+          : normalizarNomeParametro(modelo.codigo!);
+      if (nomeModelo == chave ||
+          (codigoModelo.isNotEmpty && codigoModelo == chave)) {
+        _modeloId = modelo.id;
+        _nomeModeloController.text = modelo.nome;
+        return;
+      }
+    }
+  }
+
+  /// Depois de reconhecer um modelo existente, escolhe a injetora dele quando
+  /// houver apenas uma vinculada, para o usuário não precisar procurar.
+  Future<void> _ajustarModeloReconhecido() async {
+    final modeloId = _modeloId;
+    if (modeloId == null) return;
+    ModeloSapato? modelo;
+    for (final item in _modelos) {
+      if (item.id == modeloId) {
+        modelo = item;
+        break;
+      }
+    }
+    if (modelo == null) return;
+
+    final injetoras = await DbService.instance.getInjetorasDoModelo(modeloId);
+    if (!mounted) return;
+    if (injetoras.length == 1 && _injetoraId == null) {
+      setState(() => _injetoraId = injetoras.single.id);
+    }
+    _mostrarMensagem(
+      'Modelo "${modelo.nome}" reconhecido. As dosagens vão para a '
+      'configuração dele.',
+    );
+  }
+
+  Future<void> _selecionarModelo(String valor) async {
+    if (valor.isEmpty) {
+      setState(() => _modeloId = null);
+      return;
+    }
+    ModeloSapato? escolhido;
+    for (final modelo in _modelos) {
+      if (modelo.id == valor) {
+        escolhido = modelo;
+        break;
+      }
+    }
+    if (escolhido == null) return;
+    final modeloEscolhido = escolhido;
+    setState(() {
+      _modeloId = modeloEscolhido.id;
+      _nomeModeloController.text = modeloEscolhido.nome;
+    });
+    await _ajustarModeloReconhecido();
+  }
+
+  Future<void> _reanalisarTexto() async {
     final leitura = analisarTextoConfiguracao(_textoController.text);
     setState(() => _aplicarLeitura(leitura));
+    await _ajustarModeloReconhecido();
     if (leitura.dosagens.isEmpty) {
       _mostrarMensagem(
         'Ainda não encontrei numerações/dosagens nesse texto. '
         'Use uma linha por numeração, como "34 - 165".',
       );
-    } else {
+    } else if (_modeloId == null) {
       _mostrarMensagem(
         '${leitura.dosagens.length} numeração(ões) encontrada(s).',
       );
@@ -168,7 +260,8 @@ class _ImportarConfiguracaoScreenState
   Future<void> _salvar() async {
     final nomeModelo = _nomeModeloController.text.trim();
     final injetoraId = _injetoraId;
-    if (nomeModelo.isEmpty) {
+    final modeloId = _modeloId;
+    if (modeloId == null && nomeModelo.isEmpty) {
       _mostrarMensagem('Informe o nome do modelo.');
       return;
     }
@@ -227,11 +320,16 @@ class _ImportarConfiguracaoScreenState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirmar importação'),
-        content: const Text(
-          'O modelo será criado se ainda não existir. Se já existir, ele será '
-          'reaproveitado. Numerações, dosagens, fluxo e pressão serão '
-          'adicionados somente quando estiverem faltando; valores já '
-          'cadastrados para esta injetora não serão alterados.',
+        content: Text(
+          modeloId == null
+              ? 'O modelo será criado. Numerações, dosagens, fluxo e pressão '
+                    'serão adicionados somente quando estiverem faltando; '
+                    'valores já cadastrados para esta injetora não serão '
+                    'alterados.'
+              : 'As dosagens serão salvas no modelo já cadastrado. '
+                    'Numerações, dosagens, fluxo e pressão serão adicionados '
+                    'somente quando estiverem faltando; valores já '
+                    'cadastrados para esta injetora não serão alterados.',
         ),
         actions: [
           TextButton(
@@ -253,6 +351,7 @@ class _ImportarConfiguracaoScreenState
       final resultado = await DbService.instance.importarModeloComDosagens(
         nomeModelo: nomeModelo,
         injetoraId: injetoraId,
+        modeloId: modeloId,
         dosagens: dosagens,
         nomeUsuario: nomeUsuario,
         fluxo: fluxo,
@@ -310,7 +409,9 @@ class _ImportarConfiguracaoScreenState
           children: [
             const Text(
               'Tire uma foto do caderno ou escolha uma imagem. '
-              'O reconhecimento acontece neste aparelho; a imagem não é enviada.',
+              'O reconhecimento acontece neste aparelho; a imagem não é enviada. '
+              'Se o modelo reconhecido já existir (por exemplo, 2025), as '
+              'dosagens entram na configuração dele.',
             ),
             const SizedBox(height: 16),
             Row(
@@ -359,12 +460,50 @@ class _ImportarConfiguracaoScreenState
               ),
             ],
             const SizedBox(height: 20),
+            if (_avisoModelos != null) ...[
+              Text(
+                _avisoModelos!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_modelos.isNotEmpty) ...[
+              SeletorOpcao<String>(
+                rotulo: 'Salvar em',
+                valor: _modeloId ?? '',
+                icone: Icons.directions_walk_rounded,
+                tituloLista: 'Onde salvar esta configuração',
+                habilitado: !_salvando,
+                opcoes: [
+                  const OpcaoSeletor(
+                    valor: '',
+                    texto: 'Criar um modelo novo',
+                    icone: Icons.add_rounded,
+                  ),
+                  ..._modelos
+                      .where((modelo) => modelo.id != null)
+                      .map(
+                        (modelo) => OpcaoSeletor(
+                          valor: modelo.id!,
+                          texto: modelo.nome,
+                          icone: Icons.directions_walk_rounded,
+                        ),
+                      ),
+                ],
+                onChanged: _selecionarModelo,
+              ),
+              const SizedBox(height: 16),
+            ],
             TextField(
               controller: _nomeModeloController,
+              readOnly: _modeloId != null,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Nome do modelo',
-                border: OutlineInputBorder(),
+                helperText: _modeloId == null
+                    ? 'Se já existir um modelo com este nome, ele será reaproveitado.'
+                    : 'Salvando no modelo selecionado acima.',
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),
@@ -538,7 +677,11 @@ class _ImportarConfiguracaoScreenState
                     )
                   : const Icon(Icons.save),
               label: Text(
-                _salvando ? 'Salvando...' : 'Criar modelo e dosagens',
+                _salvando
+                    ? 'Salvando...'
+                    : _modeloId == null
+                    ? 'Criar modelo e dosagens'
+                    : 'Salvar no modelo',
               ),
             ),
           ],

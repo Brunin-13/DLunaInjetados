@@ -28,18 +28,27 @@ final _nomeModeloRegex = RegExp(
 final _parametroRegex = RegExp(
   r'^\s*(?:zona|fluxo|vaz[aã]o|press[aã]o|temperatura|temp\.?|'
   r'resfriamento|aquecimento|dica|dosagem|peso|ciclo|inje[cç][aã]o|'
-  r'bico|material|cor|data|cliente|qtd|quantidade|modelo|model)\b',
+  r'bico|material|cor|data|cliente|qtd|quantidade|modelo|model|'
+  r'total|m[eé]dia|observa[cç][aã]o)\b',
   caseSensitive: false,
 );
 
 // Procura "numeração" seguida de "dosagem" em qualquer posição da linha.
-// Aceita separadores como : = - – | ; > » ~ e espaço, e o sufixo g/gr.
+// Aceita separadores como : = - – | ; > » ~ → e espaço, e o sufixo g/gr.
 final _dosagemRegex = RegExp(
   r'(?:^|\D)'
   r'(\d{1,3}(?:\s*[rR]\s*[1ilIL])?)'
-  r'\s*(?:[:=\-–—~>»|;]+\s*|\s+)'
+  r'\s*(?:[:=\-–—~>»|;→]+\s*|\s+)'
   r'(\d{1,4}(?:[.,]\d{1,2})?)'
   r'\s*(?:g|gr|gramas?)?',
+  caseSensitive: false,
+);
+
+// Numerações escritas em faixa, como "33/34 140" ou "33/34: 140 g": a mesma
+// dosagem vale para as duas.
+final _faixaNumeracaoRegex = RegExp(
+  r'(\d{2,3})\s*[/]\s*(\d{2,3})\s*[:=\-–—]?\s*'
+  r'(\d{1,4}(?:[.,]\d{1,2})?)',
   caseSensitive: false,
 );
 
@@ -124,6 +133,22 @@ ConfiguracaoLida analisarTextoConfiguracao(String texto) {
 
     if (_parametroRegex.hasMatch(linha)) continue;
 
+    var achouFaixa = false;
+    for (final faixa in _faixaNumeracaoRegex.allMatches(linha)) {
+      final primeira = faixa.group(1)!;
+      final segunda = faixa.group(2)!;
+      final dosagem = faixa.group(3)!.replaceAll(',', '.');
+      final valor = double.tryParse(dosagem);
+      if (valor == null || valor < 5 || valor > 5000) continue;
+      if (!_numeracaoPlausivel(primeira) || !_numeracaoPlausivel(segunda)) {
+        continue;
+      }
+      dosagens.add(DosagemImportada(numeracao: primeira, dosagemGramas: valor));
+      dosagens.add(DosagemImportada(numeracao: segunda, dosagemGramas: valor));
+      achouFaixa = true;
+    }
+    if (achouFaixa) continue;
+
     for (final correspondencia in _dosagemRegex.allMatches(linha)) {
       final numeracao = correspondencia
           .group(1)!
@@ -132,7 +157,12 @@ ConfiguracaoLida analisarTextoConfiguracao(String texto) {
           .replaceAll(RegExp(r'\s+'), ' ');
       final dosagem = correspondencia.group(2)!.replaceAll(',', '.');
       final valorDosagem = double.tryParse(dosagem);
-      if (valorDosagem == null || !valorDosagem.isFinite || valorDosagem <= 0) {
+      // Dosagens de sapato ficam bem acima de 5 g; o limite evita que um
+      // número qualquer reconhecido pela metade vire dosagem.
+      if (valorDosagem == null ||
+          !valorDosagem.isFinite ||
+          valorDosagem < 5 ||
+          valorDosagem > 5000) {
         continue;
       }
       if (!_numeracaoPlausivel(numeracao)) continue;
@@ -147,6 +177,13 @@ ConfiguracaoLida analisarTextoConfiguracao(String texto) {
   if (dosagens.isEmpty) {
     dosagens.addAll(_parearColunas(linhas));
   }
+
+  // O mesmo par pode aparecer em mais de uma regra (faixa + linha); mantém um
+  // só de cada.
+  final vistos = <String>{};
+  dosagens.removeWhere(
+    (dosagem) => !vistos.add('${dosagem.numeracao}|${dosagem.dosagemGramas}'),
+  );
 
   nomeModelo ??= _tituloProvavel(linhas);
 
@@ -181,7 +218,7 @@ List<DosagemImportada> _parearColunas(List<String> linhas) {
       final valor = double.tryParse(dosagem.replaceAll(',', '.'));
       // Dosagens de sapato ficam acima de 50 g; isso evita confundir com
       // numerações soltas que sobraram da outra coluna.
-      if (valor != null && valor.isFinite && valor >= 50 && valor <= 5000) {
+      if (valor != null && valor.isFinite && valor >= 30 && valor <= 5000) {
         dosagens.add(valor);
       }
     }
@@ -231,6 +268,7 @@ String? _tituloProvavel(List<String> linhas) {
     'tamanho',
     'tamanhos',
     'temperatura',
+    'total',
     'vazao',
     'vazão',
     'zona',
@@ -256,6 +294,7 @@ String? _tituloProvavel(List<String> linhas) {
     'resfri',
     'taman',
     'temperat',
+    'total',
     'vaz',
     'zon',
   ];

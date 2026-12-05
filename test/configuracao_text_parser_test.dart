@@ -114,6 +114,63 @@ S0 - 16O
     );
   });
 
+  test('expande numerações escritas em faixa', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+33/34 140
+35/36: 150 g
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['33:140.0', '34:140.0', '35:150.0', '36:150.0'],
+    );
+  });
+
+  test('aceita seta como separador', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 → 165
+35 → 170
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['34:165.0', '35:170.0'],
+    );
+  });
+
+  test('descarta números soltos que não são dosagem', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 - 1,40
+35 - 170
+TOTAL 1000
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['35:170.0'],
+    );
+  });
+
+  test('não repete a mesma numeração e dosagem', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 140
+34: 140 g
+''');
+
+    expect(resultado.dosagens.length, 1);
+    expect(resultado.dosagens.single.numeracao, '34');
+  });
+
   test('pairs sizes and dosages when OCR splits the table columns', () {
     final resultado = analisarTextoConfiguracao('''
 MODELO: Bota
