@@ -28,7 +28,7 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 | Injetoras | Lista todas as máquinas cadastradas. Botão "+" para adicionar. |
 | Modelos | Lista todos os modelos de sapato com busca por nome/código. |
 | Importar configuração | Disponível no Android, reconhece texto no aparelho e permite revisar numerações, dosagens, fluxo e pressão antes de gravar. Reaproveita o modelo quando ele já existe. A imagem não é enviada à nuvem. |
-| Atualizações | No Android, avisa quando há uma nova versão publicada no Supabase Storage. |
+| Atualizações | No Android, verifica o `latest.json` da última release do GitHub e baixa o APK novo quando o build é maior. |
 | Dosagens | Visão por máquina e modelo, com as numerações recolhidas dentro de cada modelo. |
 | Materiais | Densidade, volume e peso dos materiais associados a cada modelo. |
 | Cadastros → Configuração geral | Lista de fichas por modelo (6607, 4929...), cada uma com os parâmetros que você quiser, sem vínculo com máquina. |
@@ -36,14 +36,29 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 
 ### Publicar atualizações do APK
 
-O app procura o arquivo `latest.json` e os APKs nos assets do GitHub Release mais recente em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para que os celulares baixem os arquivos sem credenciais. O arquivo `latest.json` é obrigatório como asset do Release; sem ele, o GitHub responde HTTP 404 ao verificar atualizações.
+O app procura `latest.json` e o APK nos assets da **release mais recente** do GitHub em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para os celulares baixarem sem credenciais.
 
-1. Antes de tornar público o repositório, revise o código e o histórico completo para remover credenciais privadas, chaves `service_role` e chaves de assinatura. Tornar o repositório público expõe todo o código e histórico.
-2. Gere os instaladores com `.\scripts\gerar_apk.ps1`. Os arquivos ficam em `dist/` com nomes amigáveis (`DLunaInjetados-armeabi-v7a.apk`, `DLunaInjetados-arm64-v8a.apk` e `DLunaInjetados-x86_64.apk`). Para um único arquivo grande, use `.\scripts\gerar_apk.ps1 -Universal`, que gera `dist/DLunaInjetados.apk`.
-3. No GitHub, crie um Release publicado (não rascunho nem pré-lançamento) e anexe os APKs de `dist/` e o arquivo `updates/latest.json`.
-4. Em cada versão, incremente `version` e `build_number` em `pubspec.yaml`, atualize esses valores e as notas em `updates/latest.json`, gere os APKs e publique os quatro arquivos no novo Release.
+Fluxo normal (automático):
 
-Os nomes dos assets devem corresponder exatamente aos caminhos em `latest.json`. O app verifica a versão ao iniciar no Android; também é possível iniciar a verificação pelo menu do usuário. A atualização exige internet e a mesma assinatura/chave usada para instalar a versão anterior; o Android sempre pede confirmação para instalar. A primeira versão que contém o atualizador ainda precisa ser instalada e distribuída manualmente.
+1. Altere `version` e o build em `pubspec.yaml` (o número depois do `+` **sempre aumenta**, ex.: `1.9.1+26`).
+2. Atualize as notas em `updates/latest.json` e em `lib/screens/patch_notes_screen.dart`.
+3. Commit e push na `main`.
+4. Crie e envie a tag:
+   ```powershell
+   git tag v1.9.1
+   git push origin v1.9.1
+   ```
+5. O workflow `.github/workflows/release.yml` roda os testes, gera o APK **arm64-v8a** assinado, cria o `latest.json` e publica os dois na release.
+
+O app verifica a versão ao abrir e pelo menu **Verificar atualizações**. Se o build do manifesto for maior que o instalado, ele baixa `DLunaInjetados-arm64-v8a.apk` e abre o instalador do Android.
+
+**Assinatura:** a atualização só instala por cima se o APK novo tiver a mesma chave do instalado. Ao trocar de chave, é preciso sincronizar os dados, desinstalar a versão antiga e instalar a nova **uma única vez**. Depois disso, as próximas atualizações funcionam pelo botão.
+
+Os secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` e `KEY_PASSWORD` já estão configurados no repositório. Para gerar o base64 do keystore manualmente:
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("android\app\upload-keystore.jks"))
+```
+
 
 ## Estrutura do projeto
 
@@ -202,7 +217,7 @@ Os nomes gerados em `dist/` são os mesmos usados em `updates/latest.json`:
 - Prefira **um APK por arquitetura**: `flutter build apk --release --split-per-abi`. Cada arquivo gerado em `build/app/outputs/flutter-apk/` fica bem menor que o APK universal.
 - Dependências que não eram usadas (`csv`, `pdf` e `printing`) foram removidas do projeto.
 - Os recursos do Android foram limitados aos idiomas `pt` e `en`.
-- O maior componente restante é o ML Kit (leitura de imagem). Ele é necessário para a importação por foto e por isso não deve ser removido. Se quiser reduzir mais, o próximo passo é reativar o R8 (`isMinifyEnabled`/`isShrinkResources`) em `android/app/build.gradle.kts` e testar a leitura de imagem em um celular real antes de publicar, pois o ML Kit usa reflexão.
+- O maior componente restante é o ML Kit (leitura de imagem). Ele é necessário para a importação por foto e por isso não deve ser removido. O R8 está ativo (`isMinifyEnabled`/`isShrinkResources`); se a leitura de imagem falhar no release, confira `android/app/proguard-rules.pro` antes de desligar o R8.
 
 ### Aplicativo para Windows
 
@@ -251,9 +266,9 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - A chave publicável do Supabase não é um segredo. As policies anônimas permitem leitura e alterações nos dados compartilhados, então não use esta configuração para dados confidenciais.
 
 #### 4. Configurar o app
-- Copie `lib/config/supabase_config.example.dart` para `lib/config/supabase_config.dart`.
-- Preencha `supabaseUrl` e a chave publicável (anon) do projeto. Essa chave é usada no app cliente; nunca use nem inclua a chave `service_role` no aplicativo.
-- O arquivo `supabase_config.dart` não é versionado (está no `.gitignore`).
+- O arquivo `lib/config/supabase_config.dart` é versionado e já contém a URL e a chave publicável do projeto.
+- A chave publicável é usada no app cliente; nunca use nem inclua a chave `service_role` no aplicativo.
+- O arquivo `lib/config/supabase_config.example.dart` serve de referência para outros projetos.
 
 #### 5. Gerar o APK
 ```powershell
@@ -270,7 +285,7 @@ flutter build apk --debug
 ### Estrutura de arquivos relacionados
 ```
 supabase/schema.sql          # SQL para criar tabelas no Supabase
-lib/config/supabase_config.dart   # URL e chave do Supabase (não versionado)
+lib/config/supabase_config.dart   # URL e chave publicável do Supabase (versionado)
 lib/config/supabase_config.example.dart  # Exemplo com placeholders
 lib/services/db_service.dart   # Banco local SQLite com soft delete e sincronizado
 lib/services/sync_service.dart # Sincronização com Supabase (upsert/download)
