@@ -12,6 +12,20 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.6',
+      build: 33,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Corrige o aviso "DLuna Calcados não está respondendo" ao ler a '
+              'foto: o tratamento da imagem agora roda em segundo plano, sem '
+              'travar a tela.',
+          'A leitura ficou mais leve: os tratamentos extras só são testados '
+              'quando a primeira tentativa reconhece pouca coisa.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.5',
       build: 32,
       data: '05/12/2026',

@@ -1,8 +1,8 @@
 {
-  "version": "1.9.2.5",
-  "build_number": 32,
+  "version": "1.9.2.6",
+  "build_number": 33,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Toque na foto da configuração para abrir em tela cheia e ampliar com dois dedos. Antes de salvar, o app avisa quais numerações ficaram faltando na sequência e permite corrigir ou salvar mesmo assim."
+  "release_notes": "Corrige o aviso de aplicativo não respondendo ao ler a foto: o tratamento da imagem agora roda em segundo plano, sem travar a tela. A leitura também ficou mais leve, testando tratamentos extras só quando a primeira tentativa reconhece pouca coisa."
 }

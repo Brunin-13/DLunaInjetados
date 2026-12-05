@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -34,39 +35,26 @@ const _fatorMaximoAmpliacao = 3.0;
 // continuar testando orientações e inclinações.
 const _pontuacaoBoa = 30;
 
+// Abaixo disso a leitura está tão fraca que vale tentar corrigir a inclinação.
+const _pontuacaoFina = 10;
+
+const _angulosOrientacao = [0, 90, 270, 180];
+
 /// Lê a foto combinando várias tentativas de pré-processamento e orientação.
 ///
-/// Cada tentativa pode reconhecer linhas que as outras perderam; no fim os
-/// resultados são unidos por numeração, ficando com a dosagem mais votada.
+/// O processamento pesado das imagens roda em um isolate separado (via
+/// [compute]) para a tela não travar. Cada tentativa pode reconhecer linhas
+/// que as outras perderam; no fim os resultados são unidos por numeração,
+/// ficando com a dosagem mais votada.
 Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
   String caminho,
 ) async {
   final bytes = await File(caminho).readAsBytes();
-  final original = img.decodeImage(bytes);
-  if (original == null) {
-    throw const FormatException('Não foi possível abrir a imagem escolhida.');
-  }
-
-  final preparada = _preparar(img.bakeOrientation(original));
-  final variantes = <img.Image>[
-    _realcar(preparada),
-    _limiarizarAdaptativo(preparada),
-    _limiarizarGlobal(preparada),
-  ];
-
   final pasta = await getTemporaryDirectory();
   final arquivos = <File>[];
   final tentativas = <_Tentativa>[];
 
-  Future<_Tentativa> tentar(img.Image base, double angulo) async {
-    final girada = angulo == 0
-        ? base
-        : img.copyRotate(
-            base,
-            angle: angulo,
-            interpolation: img.Interpolation.cubic,
-          );
-    final bytesJpeg = img.encodeJpg(girada, quality: 92);
+  Future<_Tentativa> reconhecer(Uint8List jpeg, double angulo) async {
     final arquivo = File(
       p.join(
         pasta.path,
@@ -75,14 +63,14 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
       ),
     );
     arquivos.add(arquivo);
-    await arquivo.writeAsBytes(bytesJpeg);
+    await arquivo.writeAsBytes(jpeg, flush: false);
 
     final texto = await reconhecerTextoDaImagem(arquivo.path);
     final leitura = analisarTextoConfiguracao(texto);
     final tentativa = _Tentativa(
       leitura: leitura,
       pontos: _pontuar(leitura),
-      imagem: bytesJpeg,
+      imagem: jpeg,
       angulo: angulo,
     );
     tentativas.add(tentativa);
@@ -91,9 +79,13 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
 
   try {
     // 1) Descobre a orientação com a variante realçada.
+    final orientacoes = await compute(_gerarOrientacoes, bytes);
     _Tentativa? melhorOrientacao;
-    for (final angulo in const [0.0, 90.0, 270.0, 180.0]) {
-      final tentativa = await tentar(variantes[0], angulo);
+    for (final angulo in _angulosOrientacao) {
+      final tentativa = await reconhecer(
+        orientacoes[angulo]!,
+        angulo.toDouble(),
+      );
       if (melhorOrientacao == null ||
           tentativa.pontos > melhorOrientacao.pontos) {
         melhorOrientacao = tentativa;
@@ -101,19 +93,37 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
       if (tentativa.pontos >= _pontuacaoBoa) break;
     }
 
-    // 2) Testa as outras variantes na melhor orientação encontrada.
     final anguloBase = melhorOrientacao!.angulo;
-    for (var indice = 1; indice < variantes.length; indice++) {
-      await tentar(variantes[indice], anguloBase);
-    }
-
-    // 3) Se a leitura ainda estiver fraca, corrige pequenas inclinações.
-    final melhorPontos = tentativas
+    var melhorPontos = tentativas
         .map((tentativa) => tentativa.pontos)
         .fold<int>(0, math.max);
+
+    // 2) Se a leitura ainda não está boa, testa outros tratamentos na melhor
+    //    orientação. As imagens são geradas em segundo plano.
     if (melhorPontos < _pontuacaoBoa) {
-      for (final ajuste in const [-5.0, 5.0]) {
-        await tentar(variantes[0], anguloBase + ajuste);
+      final variantes = await compute(
+        _gerarVariantes,
+        _EntradaVariantes(
+          original: bytes,
+          realceBase: orientacoes[anguloBase.round()]!,
+          angulo: anguloBase,
+        ),
+      );
+
+      for (final chave in const ['adaptativo', 'global']) {
+        final tentativa = await reconhecer(variantes[chave]!, anguloBase);
+        melhorPontos = math.max(melhorPontos, tentativa.pontos);
+        if (tentativa.pontos >= _pontuacaoBoa) break;
+      }
+
+      // 3) Se ainda estiver muito fraca, corrige pequenas inclinações.
+      if (melhorPontos < _pontuacaoFina) {
+        if (variantes['menos5'] != null) {
+          await reconhecer(variantes['menos5']!, anguloBase - 5);
+        }
+        if (variantes['mais5'] != null) {
+          await reconhecer(variantes['mais5']!, anguloBase + 5);
+        }
       }
     }
   } finally {
@@ -137,6 +147,75 @@ Future<LeituraConfiguracaoImagem> lerConfiguracaoDaImagem(
     configuracao: _combinar(tentativas, melhor),
     imagemCorrigida: melhor.imagem,
     rotacaoGraus: melhor.angulo.round(),
+  );
+}
+
+/// Gera a variante realçada nas quatro orientações, fora da thread da tela.
+Map<int, Uint8List> _gerarOrientacoes(Uint8List bytes) {
+  final original = img.decodeImage(bytes);
+  if (original == null) {
+    throw const FormatException('Não foi possível abrir a imagem escolhida.');
+  }
+  final preparada = _preparar(img.bakeOrientation(original));
+  final realce = _realcar(preparada);
+
+  return {
+    for (final angulo in _angulosOrientacao)
+      angulo: img.encodeJpg(
+        _rotacionar(realce, angulo.toDouble()),
+        quality: 92,
+      ),
+  };
+}
+
+class _EntradaVariantes {
+  final Uint8List original;
+  final Uint8List realceBase;
+  final double angulo;
+
+  const _EntradaVariantes({
+    required this.original,
+    required this.realceBase,
+    required this.angulo,
+  });
+}
+
+/// Gera os tratamentos alternativos e as pequenas inclinações em segundo plano.
+Map<String, Uint8List> _gerarVariantes(_EntradaVariantes entrada) {
+  final original = img.decodeImage(entrada.original);
+  if (original == null) {
+    throw const FormatException('Não foi possível abrir a imagem escolhida.');
+  }
+  final preparada = _preparar(img.bakeOrientation(original));
+
+  final adaptativo = _rotacionar(
+    _limiarizarAdaptativo(preparada),
+    entrada.angulo,
+  );
+  final global = _rotacionar(_limiarizarGlobal(preparada), entrada.angulo);
+
+  final base = img.decodeImage(entrada.realceBase);
+  final menos5 = base == null
+      ? null
+      : img.copyRotate(base, angle: -5, interpolation: img.Interpolation.cubic);
+  final mais5 = base == null
+      ? null
+      : img.copyRotate(base, angle: 5, interpolation: img.Interpolation.cubic);
+
+  return {
+    'adaptativo': img.encodeJpg(adaptativo, quality: 92),
+    'global': img.encodeJpg(global, quality: 92),
+    if (menos5 != null) 'menos5': img.encodeJpg(menos5, quality: 92),
+    if (mais5 != null) 'mais5': img.encodeJpg(mais5, quality: 92),
+  };
+}
+
+img.Image _rotacionar(img.Image imagem, double angulo) {
+  if (angulo % 360 == 0) return imagem;
+  return img.copyRotate(
+    imagem,
+    angle: angulo,
+    interpolation: img.Interpolation.cubic,
   );
 }
 
