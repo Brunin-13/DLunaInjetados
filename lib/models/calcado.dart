@@ -6,6 +6,7 @@ class Calcado {
   final String? observacoes;
   final DateTime criadoEm;
   final DateTime? atualizadoEm;
+  final DateTime? deletadoEm;
 
   Calcado({
     this.id,
@@ -15,6 +16,7 @@ class Calcado {
     this.observacoes,
     DateTime? criadoEm,
     this.atualizadoEm,
+    this.deletadoEm,
   }) : criadoEm = criadoEm ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
@@ -26,6 +28,7 @@ class Calcado {
       'observacoes': observacoes,
       'criado_em': criadoEm.millisecondsSinceEpoch,
       'atualizado_em': atualizadoEm?.millisecondsSinceEpoch,
+      'deletado_em': deletadoEm?.millisecondsSinceEpoch,
     };
   }
 
@@ -40,6 +43,9 @@ class Calcado {
       atualizadoEm: map['atualizado_em'] != null
           ? DateTime.fromMillisecondsSinceEpoch(map['atualizado_em'])
           : null,
+      deletadoEm: map['deletado_em'] != null
+          ? DateTime.fromMillisecondsSinceEpoch(map['deletado_em'])
+          : null,
     );
   }
 
@@ -52,6 +58,7 @@ class Calcado {
     String? observacoes,
     DateTime? criadoEm,
     DateTime? atualizadoEm,
+    DateTime? deletadoEm,
   }) {
     return Calcado(
       id: id ?? this.id,
@@ -61,6 +68,7 @@ class Calcado {
       observacoes: observacoes ?? this.observacoes,
       criadoEm: criadoEm ?? this.criadoEm,
       atualizadoEm: atualizadoEm ?? this.atualizadoEm,
+      deletadoEm: deletadoEm ?? this.deletadoEm,
     );
   }
 }

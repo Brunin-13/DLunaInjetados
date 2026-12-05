@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../config/paleta.dart';
 import '../services/db_service.dart';
 import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
 import '../models/calcado.dart';
 import '../models/parametro.dart';
+import '../widgets/esqueleto.dart';
 import 'calcados_do_modelo_screen.dart';
 import 'selecao_modelo_screen.dart';
 
@@ -43,10 +45,8 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
 
   Future<void> _carregar() async {
     try {
-      final modeloIds =
-          await DbService.instance.getModeloIdsVinculadosAInjetora(
-        widget.injetora.id!,
-      );
+      final modeloIds = await DbService.instance
+          .getModeloIdsVinculadosAInjetora(widget.injetora.id!);
       final db = await DbService.instance.database;
       final modelos = <ModeloSapato>[];
       for (final id in modeloIds) {
@@ -76,7 +76,8 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
           final calcadoPlaceholders = calcadoIds.map((_) => '?').join(',');
           final parametroMaps = await db.query(
             'parametros',
-            where: 'injetora_id = ? AND calcado_id IN ($calcadoPlaceholders) '
+            where:
+                'injetora_id = ? AND calcado_id IN ($calcadoPlaceholders) '
                 'AND deletado_em IS NULL',
             whereArgs: [widget.injetora.id!, ...calcadoIds],
           );
@@ -87,8 +88,10 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
         }
 
         for (final calcado in calcados) {
-          final resumo =
-              progresso.putIfAbsent(calcado.modeloId, _ProgressoModelo.new);
+          final resumo = progresso.putIfAbsent(
+            calcado.modeloId,
+            _ProgressoModelo.new,
+          );
           resumo.numeracoes++;
           final parametro = parametrosPorCalcado[calcado.id];
           if (parametro != null &&
@@ -101,19 +104,24 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
       }
 
       modelos.sort((a, b) => a.nome.compareTo(b.nome));
-      if (mounted)
+      if (mounted) {
         setState(() {
           _modelosVinculados = modelos;
           _progressoPorModelo = progresso;
-          _totalNumeracoes = progresso.values
-              .fold(0, (total, resumo) => total + resumo.numeracoes);
-          _totalConfiguradas = progresso.values
-              .fold(0, (total, resumo) => total + resumo.configuradas);
+          _totalNumeracoes = progresso.values.fold(
+            0,
+            (total, resumo) => total + resumo.numeracoes,
+          );
+          _totalConfiguradas = progresso.values.fold(
+            0,
+            (total, resumo) => total + resumo.configuradas,
+          );
           _modelosSemNumeracoes = modelos
               .where((modelo) => (progresso[modelo.id]?.numeracoes ?? 0) == 0)
               .length;
           _carregando = false;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _carregando = false);
     }
@@ -145,7 +153,8 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Desvincular modelo'),
         content: Text(
-            'Tem certeza que deseja desvincular "${modelo.nome}" desta injetora?\n\nO modelo continua cadastrado no app.'),
+          'Tem certeza que deseja desvincular "${modelo.nome}" desta injetora?\n\nO modelo continua cadastrado no app.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -153,9 +162,11 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Desvincular',
-                style: TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Desvincular'),
           ),
         ],
       ),
@@ -174,10 +185,8 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
     await Navigator.push<Object?>(
       context,
       MaterialPageRoute(
-        builder: (_) => CalcadosDoModeloScreen(
-          injetora: widget.injetora,
-          modelo: modelo,
-        ),
+        builder: (_) =>
+            CalcadosDoModeloScreen(injetora: widget.injetora, modelo: modelo),
       ),
     );
     if (!mounted) return;
@@ -187,11 +196,13 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
 
   Widget _resumoGeral() {
     final pendentes = _totalNumeracoes - _totalConfiguradas;
-    final progresso =
-        _totalNumeracoes == 0 ? 0.0 : _totalConfiguradas / _totalNumeracoes;
+    final progresso = _totalNumeracoes == 0
+        ? 0.0
+        : _totalConfiguradas / _totalNumeracoes;
     final completo =
         _totalNumeracoes > 0 && pendentes == 0 && _modelosSemNumeracoes == 0;
-    final cor = completo ? Colors.green : Colors.orange;
+    final cor = Paleta.corStatus(completo);
+    final temModelos = _modelosVinculados.isNotEmpty;
 
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -216,13 +227,19 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                       Text(
                         '$_totalNumeracoes numerações · $pendentes pendentes',
                         style: TextStyle(
-                          color: cor.shade800,
+                          color: cor,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
+                if (temModelos)
+                  IconButton.filled(
+                    tooltip: 'Adicionar modelo',
+                    icon: const Icon(Icons.add),
+                    onPressed: _adicionarModelo,
+                  ),
               ],
             ),
             const SizedBox(height: 10),
@@ -232,20 +249,21 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                 value: progresso,
                 minHeight: 8,
                 color: cor,
-                backgroundColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                backgroundColor: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               _modelosSemNumeracoes == 0
                   ? '$_totalConfiguradas de $_totalNumeracoes numerações com '
-                      'dosagem, fluxo e pressão preenchidos'
+                        'dosagem, fluxo e pressão preenchidos'
                   : '$_modelosSemNumeracoes modelo(s) sem numerações '
-                      'cadastradas',
+                        'cadastradas',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -256,7 +274,7 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
   @override
   Widget build(BuildContext context) {
     if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
+      return const EsqueletoLista();
     }
 
     return Column(
@@ -267,23 +285,32 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
               ? Center(
                   child: MediaQuery.withClampedTextScaling(
                     maxScaleFactor: 1.25,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 24),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.checkroom, size: 64, color: Colors.grey),
-                          SizedBox(height: 16),
+                          Icon(
+                            Icons.checkroom,
+                            size: 64,
+                            color: Theme.of(context).colorScheme.outline,
+                          ),
+                          const SizedBox(height: 16),
                           Text(
                             'Nenhum modelo vinculado',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 18),
+                            style: Theme.of(context).textTheme.titleLarge,
                           ),
-                          SizedBox(height: 8),
+                          const SizedBox(height: 8),
                           Text(
-                            'Toque em "+" para vincular um modelo',
+                            'Toque em "Adicionar modelo" para vincular um',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 14, color: Colors.grey),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                           ),
                         ],
                       ),
@@ -303,16 +330,23 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                     final percentual = progresso.numeracoes == 0
                         ? 0.0
                         : progresso.configuradas / progresso.numeracoes;
+                    final temCompleto = temNumeracoes && pendentes == 0;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.checkroom),
+                        leading: CircleAvatar(
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.secondaryContainer,
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.onSecondaryContainer,
+                          child: const Icon(Icons.checkroom),
                         ),
                         title: Text(
                           mod.nome,
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,21 +360,23 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                               !temNumeracoes
                                   ? 'Sem numerações · cadastre tamanhos'
                                   : '${progresso.configuradas}/'
-                                      '${progresso.numeracoes} numerações '
-                                      'configuradas · $pendentes pendentes',
+                                        '${progresso.numeracoes} numerações '
+                                        'configuradas · $pendentes pendentes',
                               style: TextStyle(
-                                color: temNumeracoes && pendentes == 0
-                                    ? Colors.green.shade700
-                                    : Colors.orange.shade800,
+                                color: temCompleto
+                                    ? Paleta.sucesso
+                                    : Paleta.pendente,
                               ),
                             ),
                             const SizedBox(height: 4),
                             LinearProgressIndicator(
                               value: percentual,
-                              color: temNumeracoes && pendentes == 0
-                                  ? Colors.green
-                                  : Colors.orange,
-                              backgroundColor: Colors.grey.shade200,
+                              color: temCompleto
+                                  ? Paleta.sucesso
+                                  : Paleta.pendente,
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
                             ),
                           ],
                         ),
@@ -348,13 +384,19 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.straighten,
-                                  color: Color(0xFF1F6FEB)),
+                              tooltip: 'Abrir numerações',
+                              icon: Icon(
+                                Icons.straighten,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
                               onPressed: () => _abrirModelo(mod),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.remove_circle,
-                                  color: Colors.red),
+                              tooltip: 'Desvincular modelo',
+                              icon: Icon(
+                                Icons.remove_circle,
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                               onPressed: () => _desvincularModelo(mod),
                             ),
                           ],
@@ -365,17 +407,18 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
                   },
                 ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _adicionarModelo,
-              icon: const Icon(Icons.add),
-              label: const Text('Adicionar modelo'),
+        if (_modelosVinculados.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _adicionarModelo,
+                icon: const Icon(Icons.add),
+                label: const Text('Adicionar modelo'),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 import '../models/injetora.dart';
@@ -9,11 +8,18 @@ import '../models/modelo_sapato.dart';
 import '../models/calcado.dart';
 import '../models/injetora_modelo.dart';
 import '../models/parametro.dart';
+import '../models/aquecimento_modelo.dart';
+import '../models/material_modelo.dart';
+import '../models/configuracao_injecao.dart';
+import '../models/configuracao_geral.dart';
 import '../models/historico.dart';
 import '../models/registro_matriz.dart';
+import '../models/matriz.dart';
+import '../models/observacao.dart';
+import '../models/categoria_material.dart';
 import '../models/dosagem_importada.dart';
 
-final _uuid = Uuid();
+const _uuid = Uuid();
 
 class DbService {
   DbService._privateConstructor();
@@ -41,7 +47,7 @@ class DbService {
     final path = join(dir.path, 'producao_calcados.db');
     return await openDatabase(
       path,
-      version: 7,
+      version: 22,
       onCreate: _criarTabelas,
       onUpgrade: _onUpgrade,
     );
@@ -72,6 +78,7 @@ class DbService {
       CREATE TABLE IF NOT EXISTS modelos_sapato (
         id TEXT PRIMARY KEY,
         nome TEXT NOT NULL,
+        pares_por_hora TEXT,
         codigo TEXT,
         cor TEXT,
         observacoes TEXT,
@@ -111,6 +118,10 @@ class DbService {
       )
     ''');
 
+    await _criarTabelasMateriaisEAquecimento(db);
+    await _criarTabelaConfiguracoesInjecao(db);
+    await _criarTabelaConfiguracaoGeral(db);
+
     await db.execute('''
       CREATE TABLE IF NOT EXISTS parametros (
         id TEXT PRIMARY KEY,
@@ -137,6 +148,7 @@ class DbService {
         modelo_id TEXT NOT NULL,
         calcado_id TEXT NOT NULL,
         classificacao TEXT NOT NULL,
+        bico REAL CHECK (bico IS NULL OR bico > 0),
         descricao TEXT,
         nome_usuario TEXT NOT NULL,
         criado_em INTEGER NOT NULL,
@@ -157,6 +169,8 @@ class DbService {
       'ON matriz_qualidade(injetora_id)',
     );
 
+    await _criarTabelaMatrizes(db);
+
     await db.execute('''
       CREATE TABLE IF NOT EXISTS historico (
         id TEXT PRIMARY KEY,
@@ -174,6 +188,11 @@ class DbService {
       )
     ''');
 
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_historico_data_hora '
+      'ON historico(data_hora DESC)',
+    );
+
     await db.execute('''
       CREATE TABLE IF NOT EXISTS conflitos (
         id TEXT PRIMARY KEY,
@@ -185,23 +204,109 @@ class DbService {
         deletado_em INTEGER
       )
     ''');
+
+    await _criarTabelaObservacoes(db);
+    await _criarTabelasCategoriasMaterial(db);
+  }
+
+  Future<void> _criarTabelasCategoriasMaterial(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS categorias_material (
+        id TEXT PRIMARY KEY,
+        nome TEXT NOT NULL,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_categorias_material_atualizado_em '
+      'ON categorias_material(atualizado_em)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS subcategorias_material (
+        id TEXT PRIMARY KEY,
+        categoria_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        percentual REAL,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        FOREIGN KEY (categoria_id) REFERENCES categorias_material (id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_subcategorias_material_categoria '
+      'ON subcategorias_material(categoria_id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS materias_disponiveis (
+        id TEXT PRIMARY KEY,
+        nome TEXT NOT NULL,
+        observacao TEXT,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_materias_disponiveis_atualizado_em '
+      'ON materias_disponiveis(atualizado_em)',
+    );
+  }
+
+  Future<void> _criarTabelaObservacoes(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS observacoes (
+        id TEXT PRIMARY KEY,
+        texto TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        nome_usuario TEXT NOT NULL,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        fixado INTEGER NOT NULL DEFAULT 0,
+        concluido INTEGER NOT NULL DEFAULT 0,
+        cor TEXT,
+        votos_positivos INTEGER NOT NULL DEFAULT 0,
+        votos_negativos INTEGER NOT NULL DEFAULT 0,
+        votos_usuarios TEXT NOT NULL DEFAULT '{}',
+        comentarios TEXT NOT NULL DEFAULT '[]'
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_observacoes_atualizado_em '
+      'ON observacoes(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_observacoes_tag ON observacoes(tag)',
+    );
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       // Adiciona colunas de sincronização e soft delete nas tabelas da v1
       await db.execute(
-          'ALTER TABLE injetoras ADD COLUMN sincronizado INTEGER DEFAULT 0');
+        'ALTER TABLE injetoras ADD COLUMN sincronizado INTEGER DEFAULT 0',
+      );
       await db.execute('ALTER TABLE injetoras ADD COLUMN deletado_em INTEGER');
       await db.execute(
-          'ALTER TABLE modelos_sapato ADD COLUMN sincronizado INTEGER DEFAULT 0');
-      await db
-          .execute('ALTER TABLE modelos_sapato ADD COLUMN deletado_em INTEGER');
+        'ALTER TABLE modelos_sapato ADD COLUMN sincronizado INTEGER DEFAULT 0',
+      );
       await db.execute(
-          'ALTER TABLE dosagens ADD COLUMN sincronizado INTEGER DEFAULT 0');
+        'ALTER TABLE modelos_sapato ADD COLUMN deletado_em INTEGER',
+      );
+      await db.execute(
+        'ALTER TABLE dosagens ADD COLUMN sincronizado INTEGER DEFAULT 0',
+      );
       await db.execute('ALTER TABLE dosagens ADD COLUMN deletado_em INTEGER');
       await db.execute(
-          'ALTER TABLE historico ADD COLUMN sincronizado INTEGER DEFAULT 0');
+        'ALTER TABLE historico ADD COLUMN sincronizado INTEGER DEFAULT 0',
+      );
       await db.execute('ALTER TABLE historico ADD COLUMN deletado_em INTEGER');
       await db.execute('''
         CREATE TABLE IF NOT EXISTS conflitos (
@@ -267,33 +372,40 @@ class DbService {
       // mas ignoramos o dado antigo; a coluna fica inutilizada)
       // Criar índices nas novas tabelas
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_calcados_atualizado_em ON calcados(atualizado_em)');
+        'CREATE INDEX IF NOT EXISTS idx_calcados_atualizado_em ON calcados(atualizado_em)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_calcados_deletado_em ON calcados(deletado_em)');
+        'CREATE INDEX IF NOT EXISTS idx_calcados_deletado_em ON calcados(deletado_em)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_calcados_modelo_id ON calcados(modelo_id)');
+        'CREATE INDEX IF NOT EXISTS idx_calcados_modelo_id ON calcados(modelo_id)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_injetora ON injetora_modelos(injetora_id)');
+        'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_injetora ON injetora_modelos(injetora_id)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_modelo ON injetora_modelos(modelo_id)');
+        'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_modelo ON injetora_modelos(modelo_id)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_deletado_em ON injetora_modelos(deletado_em)');
+        'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_deletado_em ON injetora_modelos(deletado_em)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_parametros_atualizado_em ON parametros(atualizado_em)');
+        'CREATE INDEX IF NOT EXISTS idx_parametros_atualizado_em ON parametros(atualizado_em)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_parametros_deletado_em ON parametros(deletado_em)');
+        'CREATE INDEX IF NOT EXISTS idx_parametros_deletado_em ON parametros(deletado_em)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_parametros_injetora_id ON parametros(injetora_id)');
+        'CREATE INDEX IF NOT EXISTS idx_parametros_injetora_id ON parametros(injetora_id)',
+      );
       await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_parametros_calcado_id ON parametros(calcado_id)');
+        'CREATE INDEX IF NOT EXISTS idx_parametros_calcado_id ON parametros(calcado_id)',
+      );
 
       // --- MIGRAÇÃO DOS DADOS EXISTENTES ---
       // 1. Para cada dosagem existente, criar parâmetros em cada calçado do modelo
       //    Se o modelo não tiver calçados, não migra (aviso será mostrado na tela)
-      final dosagens = await db.query(
-        'dosagens',
-        where: 'deletado_em IS NULL',
-      );
+      final dosagens = await db.query('dosagens', where: 'deletado_em IS NULL');
 
       for (final dos in dosagens) {
         final injetoraId = dos['injetora_id'] as String;
@@ -305,16 +417,12 @@ class DbService {
         final atualizadoEm = dos['atualizado_em'] as int?;
 
         // Vincula injetora ↔ modelo
-        await db.insert(
-          'injetora_modelos',
-          {
-            'injetora_id': injetoraId,
-            'modelo_id': modeloId,
-            'criado_em': criadoEm,
-            'deletado_em': null,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await db.insert('injetora_modelos', {
+          'injetora_id': injetoraId,
+          'modelo_id': modeloId,
+          'criado_em': criadoEm,
+          'deletado_em': null,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
 
         // Busca calçados deste modelo
         final calcados = await db.query(
@@ -325,24 +433,20 @@ class DbService {
 
         for (final calc in calcados) {
           final calcadoId = calc['id'] as String;
-          await db.insert(
-            'parametros',
-            {
-              'id': _uuid.v4(),
-              'injetora_id': injetoraId,
-              'calcado_id': calcadoId,
-              'dosagem_gramas': pesoGramas,
-              'fluxo': null,
-              'pressao': null,
-              'tempo_ciclo_segundos': tempoCiclo,
-              'observacao': observacao,
-              'criado_em': criadoEm,
-              'atualizado_em': atualizadoEm,
-              'sincronizado': 0,
-              'deletado_em': null,
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          await db.insert('parametros', {
+            'id': _uuid.v4(),
+            'injetora_id': injetoraId,
+            'calcado_id': calcadoId,
+            'dosagem_gramas': pesoGramas,
+            'fluxo': null,
+            'pressao': null,
+            'tempo_ciclo_segundos': tempoCiclo,
+            'observacao': observacao,
+            'criado_em': criadoEm,
+            'atualizado_em': atualizadoEm,
+            'sincronizado': 0,
+            'deletado_em': null,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
     }
@@ -370,8 +474,9 @@ class DbService {
       }
 
       if (oldVersion < 5) {
-        final colunas =
-            await db.rawQuery('PRAGMA table_info(injetora_modelos)');
+        final colunas = await db.rawQuery(
+          'PRAGMA table_info(injetora_modelos)',
+        );
         if (!colunas.any((coluna) => coluna['name'] == 'atualizado_em')) {
           await db.execute(
             'ALTER TABLE injetora_modelos ADD COLUMN atualizado_em INTEGER',
@@ -399,6 +504,7 @@ class DbService {
           modelo_id TEXT NOT NULL,
           calcado_id TEXT NOT NULL,
           classificacao TEXT NOT NULL,
+          bico REAL CHECK (bico IS NULL OR bico > 0),
           descricao TEXT,
           nome_usuario TEXT NOT NULL,
           criado_em INTEGER NOT NULL,
@@ -421,9 +527,311 @@ class DbService {
     }
 
     if (oldVersion < 7) {
+      await db.execute('ALTER TABLE calcados ADD COLUMN peso_gramas REAL');
+    }
+
+    if (oldVersion < 9) {
+      await _criarTabelasMateriaisEAquecimento(db);
+      await _migrarAquecimentoPorNumeracao(db);
+    }
+
+    if (oldVersion < 10) {
+      final colunas = await db.rawQuery('PRAGMA table_info(matriz_qualidade)');
+      if (!colunas.any((coluna) => coluna['name'] == 'bico')) {
+        await db.execute(
+          'ALTER TABLE matriz_qualidade ADD COLUMN '
+          'bico REAL CHECK (bico IS NULL OR bico > 0)',
+        );
+      }
+    }
+
+    if (oldVersion < 11) {
+      await _criarTabelaConfiguracoesInjecao(db);
+    }
+
+    if (oldVersion < 12) {
+      await _criarTabelaConfiguracaoGeral(db);
+    }
+
+    if (oldVersion < 13) {
+      await _criarTabelaMatrizes(db);
+    }
+
+    if (oldVersion < 14) {
+      final colunas = await db.rawQuery('PRAGMA table_info(materiais)');
+      if (!colunas.any((coluna) => coluna['name'] == 'numeracao')) {
+        await db.execute('ALTER TABLE materiais ADD COLUMN numeracao TEXT');
+      }
+    }
+
+    if (oldVersion < 15) {
+      await _criarTabelaObservacoes(db);
+    }
+
+    if (oldVersion < 16) {
+      final colunas = await db.rawQuery('PRAGMA table_info(observacoes)');
+      bool temColuna(String nome) =>
+          colunas.any((coluna) => coluna['name'] == nome);
+      if (!temColuna('fixado')) {
+        await db.execute(
+          'ALTER TABLE observacoes ADD COLUMN fixado INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (!temColuna('concluido')) {
+        await db.execute(
+          'ALTER TABLE observacoes ADD COLUMN concluido INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (!temColuna('cor')) {
+        await db.execute('ALTER TABLE observacoes ADD COLUMN cor TEXT');
+      }
+    }
+
+    if (oldVersion < 17) {
+      final colunas = await db.rawQuery('PRAGMA table_info(observacoes)');
+      final temComentarios = colunas.any((c) => c['name'] == 'comentarios');
+      if (!temComentarios) {
+        await db.execute(
+          "ALTER TABLE observacoes ADD COLUMN comentarios TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
+    }
+
+    if (oldVersion < 18) {
+      final colunas = await db.rawQuery('PRAGMA table_info(modelos_sapato)');
+      final temParesPorHora = colunas.any((c) => c['name'] == 'pares_por_hora');
+      if (!temParesPorHora) {
+        await db.execute(
+          'ALTER TABLE modelos_sapato ADD COLUMN pares_por_hora TEXT',
+        );
+      }
+    }
+
+    if (oldVersion < 19) {
       await db.execute(
-        'ALTER TABLE calcados ADD COLUMN peso_gramas REAL',
+        'CREATE INDEX IF NOT EXISTS idx_historico_data_hora '
+        'ON historico(data_hora DESC)',
       );
+    }
+
+    if (oldVersion < 20) {
+      // Migração v19 → v20: adiciona colunas de votação aos recados/anotações
+      await db.execute(
+        'ALTER TABLE observacoes ADD COLUMN votos_positivos INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        'ALTER TABLE observacoes ADD COLUMN votos_negativos INTEGER NOT NULL DEFAULT 0',
+      );
+      // Categorias de materiais, subcategorias (%) e matérias disponíveis.
+      await _criarTabelasCategoriasMaterial(db);
+    }
+
+    if (oldVersion < 21) {
+      // Migração v20 → v21: guarda o voto de cada usuário para permitir
+      // alternar entre 👍/👎 sem somar votos repetidos.
+      final colunas = await db.rawQuery('PRAGMA table_info(observacoes)');
+      final temVotosUsuarios = colunas.any(
+        (coluna) => coluna['name'] == 'votos_usuarios',
+      );
+      if (!temVotosUsuarios) {
+        await db.execute(
+          "ALTER TABLE observacoes ADD COLUMN votos_usuarios TEXT NOT NULL DEFAULT '{}'",
+        );
+      }
+    }
+
+    if (oldVersion < 22) {
+      // Migração v21 → v22: recontar os votos a partir do mapa por usuário.
+      // Votos antigos que não têm dono (contadores inflados pelo bug) zeram.
+      await _recontarVotosObservacoes(db);
+    }
+  }
+
+  /// Acerta os contadores de votos de todas as anotações com base no mapa
+  /// `votos_usuarios`. Votos legados sem dono deixam de ser contados.
+  Future<void> _recontarVotosObservacoes(Database db) async {
+    final linhas = await db.query(
+      'observacoes',
+      columns: ['id', 'votos_usuarios'],
+    );
+    for (final linha in linhas) {
+      final votos = Observacao.decodeVotosUsuarios(linha['votos_usuarios']);
+      final positivos = votos.values.where((v) => v == 1).length;
+      final negativos = votos.values.where((v) => v == -1).length;
+      await db.update(
+        'observacoes',
+        {'votos_positivos': positivos, 'votos_negativos': negativos},
+        where: 'id = ?',
+        whereArgs: [linha['id']],
+      );
+    }
+  }
+
+  Future<void> _criarTabelaMatrizes(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS matrizes (
+        id TEXT PRIMARY KEY,
+        modelo_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        bico_mm REAL NOT NULL CHECK (bico_mm > 0),
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        FOREIGN KEY (modelo_id) REFERENCES modelos_sapato (id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_matrizes_atualizado_em '
+      'ON matrizes(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_matrizes_modelo_id '
+      'ON matrizes(modelo_id)',
+    );
+  }
+
+  Future<void> _criarTabelaConfiguracaoGeral(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS configuracao_geral (
+        id TEXT PRIMARY KEY,
+        itens_json TEXT NOT NULL,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_configuracao_geral_atualizado_em '
+      'ON configuracao_geral(atualizado_em)',
+    );
+  }
+
+  Future<void> _criarTabelaConfiguracoesInjecao(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS configuracoes_injecao (
+        id TEXT PRIMARY KEY,
+        injetora_id TEXT NOT NULL,
+        modelo_id TEXT NOT NULL,
+        resfriamento REAL CHECK (resfriamento IS NULL OR resfriamento > 0),
+        temperatura_bico REAL CHECK (temperatura_bico IS NULL OR temperatura_bico > 0),
+        zona_1 REAL CHECK (zona_1 IS NULL OR zona_1 > 0),
+        zona_2 REAL CHECK (zona_2 IS NULL OR zona_2 > 0),
+        zona_3 REAL CHECK (zona_3 IS NULL OR zona_3 > 0),
+        fluxo REAL CHECK (fluxo IS NULL OR fluxo > 0),
+        pressao REAL CHECK (pressao IS NULL OR pressao > 0),
+        dosagem_gramas REAL CHECK (dosagem_gramas IS NULL OR dosagem_gramas > 0),
+        peso_gramas REAL CHECK (peso_gramas IS NULL OR peso_gramas > 0),
+        descricao TEXT,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        UNIQUE (injetora_id, modelo_id),
+        FOREIGN KEY (injetora_id) REFERENCES injetoras (id),
+        FOREIGN KEY (modelo_id) REFERENCES modelos_sapato (id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_configuracoes_injecao_atualizado_em '
+      'ON configuracoes_injecao(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_configuracoes_injecao_injetora '
+      'ON configuracoes_injecao(injetora_id)',
+    );
+  }
+
+  Future<void> _criarTabelasMateriaisEAquecimento(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS aquecimentos_modelo (
+        id TEXT PRIMARY KEY,
+        injetora_id TEXT NOT NULL,
+        modelo_id TEXT NOT NULL,
+        aquecimento REAL NOT NULL CHECK (aquecimento > 0),
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        UNIQUE (injetora_id, modelo_id),
+        FOREIGN KEY (injetora_id) REFERENCES injetoras (id),
+        FOREIGN KEY (modelo_id) REFERENCES modelos_sapato (id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_aquecimentos_modelo_atualizado_em '
+      'ON aquecimentos_modelo(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_aquecimentos_modelo_injetora '
+      'ON aquecimentos_modelo(injetora_id)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS materiais (
+        id TEXT PRIMARY KEY,
+        modelo_id TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        numeracao TEXT,
+        densidade_g_cm3 REAL NOT NULL CHECK (densidade_g_cm3 > 0),
+        volume_cm3 REAL NOT NULL CHECK (volume_cm3 > 0),
+        peso_gramas REAL NOT NULL CHECK (peso_gramas > 0),
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        FOREIGN KEY (modelo_id) REFERENCES modelos_sapato (id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_materiais_atualizado_em '
+      'ON materiais(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_materiais_modelo_id '
+      'ON materiais(modelo_id)',
+    );
+  }
+
+  Future<void> _migrarAquecimentoPorNumeracao(Database db) async {
+    final colunas = await db.rawQuery('PRAGMA table_info(parametros)');
+    if (!colunas.any((coluna) => coluna['name'] == 'aquecimento')) return;
+
+    final registros = await db.rawQuery('''
+      SELECT p.injetora_id, c.modelo_id, p.aquecimento, p.criado_em,
+             COALESCE(p.atualizado_em, p.criado_em) AS atualizado_em
+      FROM parametros p
+      JOIN calcados c ON c.id = p.calcado_id
+      JOIN injetora_modelos im
+        ON im.injetora_id = p.injetora_id
+       AND im.modelo_id = c.modelo_id
+       AND im.deletado_em IS NULL
+      WHERE p.aquecimento IS NOT NULL
+        AND p.aquecimento > 0
+        AND p.deletado_em IS NULL
+        AND c.deletado_em IS NULL
+      ORDER BY COALESCE(p.atualizado_em, p.criado_em) DESC, p.id DESC
+    ''');
+
+    final migrados = <String>{};
+    for (final registro in registros) {
+      final injetoraId = registro['injetora_id'] as String;
+      final modeloId = registro['modelo_id'] as String;
+      final id = AquecimentoModelo.idPara(injetoraId, modeloId);
+      if (!migrados.add(id)) continue;
+
+      final agora = DateTime.now().millisecondsSinceEpoch;
+      await db.insert('aquecimentos_modelo', {
+        'id': id,
+        'injetora_id': injetoraId,
+        'modelo_id': modeloId,
+        'aquecimento': (registro['aquecimento'] as num).toDouble(),
+        'criado_em': (registro['criado_em'] as num?)?.toInt() ?? agora,
+        'atualizado_em': (registro['atualizado_em'] as num?)?.toInt() ?? agora,
+        'sincronizado': 0,
+        'deletado_em': null,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
   }
 
@@ -441,20 +849,18 @@ class DbService {
 
   Future<void> salvarNomeUsuario(String nome) async {
     final db = await database;
-    await db.insert(
-      'configuracao',
-      {'chave': 'nome_usuario', 'valor': nome},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('configuracao', {
+      'chave': 'nome_usuario',
+      'valor': nome,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> salvarConfiguracao(String chave, String valor) async {
     final db = await database;
-    await db.insert(
-      'configuracao',
-      {'chave': chave, 'valor': valor},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('configuracao', {
+      'chave': chave,
+      'valor': valor,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<String?> lerConfiguracao(String chave) async {
@@ -466,6 +872,25 @@ class DbService {
     );
     if (result.isEmpty) return null;
     return result.first['valor'] as String?;
+  }
+
+  Future<int> excluirConfiguracao(String chave) async {
+    final db = await database;
+    return db.delete('configuracao', where: 'chave = ?', whereArgs: [chave]);
+  }
+
+  /// Lê de uma só vez todas as configurações cujo nome começa com [prefixo].
+  Future<Map<String, String>> lerConfiguracoesComPrefixo(String prefixo) async {
+    final db = await database;
+    final result = await db.query(
+      'configuracao',
+      where: 'chave LIKE ?',
+      whereArgs: ['$prefixo%'],
+    );
+    return {
+      for (final linha in result)
+        linha['chave'] as String: (linha['valor'] as String?) ?? '',
+    };
   }
 
   // ---------- INJETORAS ----------
@@ -491,23 +916,28 @@ class DbService {
 
   Future<Injetora?> getInjetoraMaisAcessada() async {
     final injetoras = await getInjetoras();
+    if (injetoras.isEmpty) return null;
+    // Lê todos os contadores de uma vez em vez de consultar um por injetora.
+    final acessos = await lerConfiguracoesComPrefixo('acessos_injetora_');
     Injetora? maisAcessada;
     var maiorContagem = 0;
 
     for (final injetora in injetoras) {
-      final valor = await lerConfiguracao('acessos_injetora_${injetora.id}');
-      final acessos = valor == null ? 0 : int.tryParse(valor);
-      if (acessos == null) {
+      final valor = acessos['acessos_injetora_${injetora.id}'];
+      final acessosInjetora = valor == null ? 0 : int.tryParse(valor);
+      if (acessosInjetora == null) {
         throw FormatException(
           'Contador de acessos inválido para ${injetora.id}',
         );
       }
-      if (acessos > maiorContagem) {
-        maiorContagem = acessos;
+      if (acessosInjetora > maiorContagem) {
+        maiorContagem = acessosInjetora;
         maisAcessada = injetora;
       }
     }
-    return maisAcessada;
+    // Se nenhuma foi aberta ainda, usa a primeira em vez de fingir que não
+    // existe máquina (o que levava a cadastrar outra sem querer).
+    return maisAcessada ?? injetoras.first;
   }
 
   Future<int> contarModelosPorInjetora(String injetoraId) async {
@@ -519,21 +949,89 @@ class DbService {
     return result.first['total'] as int? ?? 0;
   }
 
+  /// Resumo usado no painel inicial: totais, pendências do dia e as últimas
+  /// peças classificadas.
+  Future<Map<String, Object?>> resumoInicio() async {
+    final db = await database;
+    final agora = DateTime.now();
+    final inicioDoDia = DateTime(
+      agora.year,
+      agora.month,
+      agora.day,
+    ).millisecondsSinceEpoch;
+
+    final resumo = await db.rawQuery(
+      '''
+      SELECT
+        (SELECT COUNT(*) FROM injetoras WHERE deletado_em IS NULL) AS maquinas,
+        (SELECT COUNT(*) FROM modelos_sapato WHERE deletado_em IS NULL) AS modelos,
+        (SELECT COUNT(*) FROM matriz_qualidade
+          WHERE deletado_em IS NULL AND criado_em >= ?) AS pecas_hoje,
+        (SELECT COUNT(*) FROM conflitos WHERE deletado_em IS NULL) AS conflitos,
+        (SELECT COUNT(*) FROM injetoras WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM modelos_sapato WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM calcados WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM injetora_modelos WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM materiais WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM aquecimentos_modelo WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM configuracoes_injecao WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM configuracao_geral WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM parametros WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM matriz_qualidade WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM matrizes WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM observacoes WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM categorias_material WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM subcategorias_material WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM materias_disponiveis WHERE sincronizado = 0) +
+        (SELECT COUNT(*) FROM historico
+          WHERE sincronizado = 0 AND deletado_em IS NULL) AS pendencias
+      ''',
+      [inicioDoDia],
+    );
+
+    final ultimas = await db.rawQuery('''
+      SELECT
+        mq.classificacao,
+        mq.criado_em,
+        m.nome AS modelo_nome,
+        c.numeracao,
+        i.nome AS injetora_nome
+      FROM matriz_qualidade mq
+      JOIN modelos_sapato m ON m.id = mq.modelo_id
+      JOIN calcados c ON c.id = mq.calcado_id
+      JOIN injetoras i ON i.id = mq.injetora_id
+      WHERE mq.deletado_em IS NULL
+      ORDER BY mq.criado_em DESC
+      LIMIT 5
+    ''');
+
+    return {'resumo': resumo.first, 'ultimas': ultimas};
+  }
+
   Future<String> inserirInjetora(Injetora injetora) async {
     final db = await database;
     final id = injetora.id ?? _uuid.v4();
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'injetoras',
-      {
-        ...injetora.toMap(),
-        'id': id,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('injetoras', {
+      ...injetora.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
+  }
+
+  /// Verifica se já existe uma injetora com esse nome (não excluída).
+  /// [excluiId] ignora o próprio registro em edição.
+  Future<bool> nomeInjetoraExiste(String nome, {String? excluiId}) async {
+    final db = await database;
+    final maps = await db.query(
+      'injetoras',
+      where:
+          'LOWER(nome) = LOWER(?) AND deletado_em IS NULL${excluiId != null ? ' AND id <> ?' : ''}',
+      whereArgs: excluiId != null ? [nome, excluiId] : [nome],
+    );
+    return maps.isNotEmpty;
   }
 
   Future<int> atualizarInjetora(Injetora injetora) async {
@@ -541,11 +1039,7 @@ class DbService {
     final agora = DateTime.now().millisecondsSinceEpoch;
     return await db.update(
       'injetoras',
-      {
-        ...injetora.toMap(),
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      {...injetora.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
       where: 'id = ?',
       whereArgs: [injetora.id],
     );
@@ -554,28 +1048,47 @@ class DbService {
   Future<int> excluirInjetora(String id) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
+    final dados = {
+      'deletado_em': agora,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    };
     // Soft delete nos vínculos injetora_modelos
     await db.update(
       'injetora_modelos',
-      {
-        'deletado_em': agora,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      dados,
       where: 'injetora_id = ? AND deletado_em IS NULL',
       whereArgs: [id],
     );
     // Soft delete nos parametros vinculados
     await db.update(
       'parametros',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      dados,
+      where: 'injetora_id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+    await db.update(
+      'aquecimentos_modelo',
+      dados,
+      where: 'injetora_id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+    await db.update(
+      'configuracoes_injecao',
+      dados,
+      where: 'injetora_id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+    await db.update(
+      'matriz_qualidade',
+      dados,
       where: 'injetora_id = ? AND deletado_em IS NULL',
       whereArgs: [id],
     );
     // Soft delete na injetora
     return await db.update(
       'injetoras',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      dados,
       where: 'id = ? AND deletado_em IS NULL',
       whereArgs: [id],
     );
@@ -601,21 +1114,131 @@ class DbService {
     return List.generate(maps.length, (i) => ModeloSapato.fromMap(maps[i]));
   }
 
+  Future<ModeloSapato?> getModeloPorId(String id) async {
+    final db = await database;
+    final maps = await db.query(
+      'modelos_sapato',
+      where: 'id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return maps.isEmpty ? null : ModeloSapato.fromMap(maps.first);
+  }
+
+  Future<List<MaterialModelo>> getMateriais({String? modeloId}) async {
+    final db = await database;
+    final maps = await db.query(
+      'materiais',
+      where: modeloId == null
+          ? 'deletado_em IS NULL'
+          : 'deletado_em IS NULL AND modelo_id = ?',
+      whereArgs: modeloId == null ? null : [modeloId],
+      orderBy: 'titulo COLLATE NOCASE ASC',
+    );
+    return maps.map(MaterialModelo.fromMap).toList();
+  }
+
+  Future<String> inserirMaterial(MaterialModelo material) async {
+    _validarMaterial(material);
+    final db = await database;
+    final id = material.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('materiais', {
+      ...material.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarMaterial(MaterialModelo material) async {
+    _validarMaterial(material);
+    final id = material.id;
+    if (id == null) {
+      throw ArgumentError.value(id, 'material.id', 'Não pode ser nulo');
+    }
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materiais',
+      {
+        ...material.toMap(),
+        'atualizado_em': agora,
+        'sincronizado': 0,
+        'deletado_em': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> excluirMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materiais',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+  }
+
+  /// Reativa um material removido. Usado pelo botão "Desfazer" do aviso.
+  Future<int> restaurarMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materiais',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  void _validarMaterial(MaterialModelo material) {
+    if (material.modeloId.isEmpty || material.titulo.trim().isEmpty) {
+      throw const FormatException(
+        'Modelo e título do material são obrigatórios.',
+      );
+    }
+    if (!material.densidadeGcm3.isFinite ||
+        material.densidadeGcm3 <= 0 ||
+        !material.volumeCm3.isFinite ||
+        material.volumeCm3 <= 0 ||
+        !material.pesoGramas.isFinite ||
+        material.pesoGramas <= 0) {
+      throw const FormatException(
+        'Densidade, volume e peso devem ser números positivos.',
+      );
+    }
+  }
+
   Future<String> inserirModelo(ModeloSapato modelo) async {
     final db = await database;
     final id = modelo.id ?? _uuid.v4();
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'modelos_sapato',
-      {
-        ...modelo.toMap(),
-        'id': id,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('modelos_sapato', {
+      ...modelo.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
+  }
+
+  /// Verifica se já existe um modelo com esse nome (não excluído).
+  /// [excluiId] ignora o próprio registro em edição.
+  Future<bool> nomeModeloExiste(String nome, {String? excluiId}) async {
+    final db = await database;
+    final maps = await db.query(
+      'modelos_sapato',
+      where:
+          'LOWER(nome) = LOWER(?) AND deletado_em IS NULL${excluiId != null ? ' AND id <> ?' : ''}',
+      whereArgs: excluiId != null ? [nome, excluiId] : [nome],
+    );
+    return maps.isNotEmpty;
   }
 
   Future<int> atualizarModelo(ModeloSapato modelo) async {
@@ -623,11 +1246,7 @@ class DbService {
     final agora = DateTime.now().millisecondsSinceEpoch;
     return await db.update(
       'modelos_sapato',
-      {
-        ...modelo.toMap(),
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      {...modelo.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
       where: 'id = ?',
       whereArgs: [modelo.id],
     );
@@ -636,46 +1255,83 @@ class DbService {
   Future<int> excluirModelo(String id) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
-    // Soft delete nos vínculos injetora_modelos
-    await db.update(
-      'injetora_modelos',
-      {
-        'deletado_em': agora,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
-      where: 'modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [id],
-    );
-    // Soft delete nos calcados vinculados
-    await db.update(
-      'calcados',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [id],
-    );
-    // Soft delete nos parametros vinculados (via calcados)
-    // Primeiro pega os calcados deste modelo
-    final calcados = await db.query(
-      'calcados',
-      where: 'modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [id],
-    );
-    for (final calc in calcados) {
-      await db.update(
-        'parametros',
-        {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-        where: 'calcado_id = ? AND deletado_em IS NULL',
-        whereArgs: [calc['id']],
+    final dados = {
+      'deletado_em': agora,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    };
+    return db.transaction((txn) async {
+      // Parâmetros ligados às numerações deste modelo. A consulta precisa ser
+      // feita antes de marcar os calçados como excluídos.
+      final calcados = await txn.query(
+        'calcados',
+        columns: ['id'],
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
       );
-    }
-    // Soft delete no modelo
-    return await db.update(
-      'modelos_sapato',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'id = ? AND deletado_em IS NULL',
-      whereArgs: [id],
-    );
+      final calcadoIds = calcados
+          .map((calcado) => calcado['id'] as String)
+          .toList();
+      if (calcadoIds.isNotEmpty) {
+        final placeholders = List.filled(calcadoIds.length, '?').join(',');
+        await txn.update(
+          'parametros',
+          dados,
+          where: 'calcado_id IN ($placeholders) AND deletado_em IS NULL',
+          whereArgs: calcadoIds,
+        );
+      }
+      await txn.update(
+        'matriz_qualidade',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+
+      await txn.update(
+        'injetora_modelos',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'aquecimentos_modelo',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'materiais',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'matrizes',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'configuracoes_injecao',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'calcados',
+        dados,
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      // Soft delete no modelo
+      return txn.update(
+        'modelos_sapato',
+        dados,
+        where: 'id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+    });
   }
 
   // ---------- CALCADOS ----------
@@ -694,16 +1350,12 @@ class DbService {
     final db = await database;
     final id = calcado.id ?? _uuid.v4();
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'calcados',
-      {
-        ...calcado.toMap(),
-        'id': id,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('calcados', {
+      ...calcado.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
   }
 
@@ -712,11 +1364,7 @@ class DbService {
     final agora = DateTime.now().millisecondsSinceEpoch;
     return await db.update(
       'calcados',
-      {
-        ...calcado.toMap(),
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      {...calcado.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
       where: 'id = ?',
       whereArgs: [calcado.id],
     );
@@ -725,16 +1373,38 @@ class DbService {
   Future<int> excluirCalcado(String id) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
-    return await db.update(
-      'calcados',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'id = ? AND deletado_em IS NULL',
-      whereArgs: [id],
-    );
+    return db.transaction((txn) async {
+      final dados = {
+        'deletado_em': agora,
+        'atualizado_em': agora,
+        'sincronizado': 0,
+      };
+      await txn.update(
+        'parametros',
+        dados,
+        where: 'calcado_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'matriz_qualidade',
+        dados,
+        where: 'calcado_id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      return txn.update(
+        'calcados',
+        dados,
+        where: 'id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+    });
   }
 
-  Future<bool> numeracaoExisteNoModelo(String modeloId, String numeracao,
-      {String? excluiId}) async {
+  Future<bool> numeracaoExisteNoModelo(
+    String modeloId,
+    String numeracao, {
+    String? excluiId,
+  }) async {
     final db = await database;
     final maps = await db.query(
       'calcados',
@@ -747,9 +1417,95 @@ class DbService {
     return maps.isNotEmpty;
   }
 
+  // ---------- MATRIZES ----------
+  Future<List<Matriz>> getMatrizesPorModelo(String modeloId) async {
+    final db = await database;
+    final maps = await db.query(
+      'matrizes',
+      where: 'modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [modeloId],
+      orderBy: 'nome COLLATE NOCASE ASC',
+    );
+    return maps.map(Matriz.fromMap).toList();
+  }
+
+  Future<String> inserirMatriz(Matriz matriz) async {
+    _validarMatriz(matriz);
+    final db = await database;
+    final id = matriz.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('matrizes', {
+      ...matriz.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarMatriz(Matriz matriz) async {
+    _validarMatriz(matriz);
+    final id = matriz.id;
+    if (id == null) {
+      throw ArgumentError.value(id, 'matriz.id', 'Não pode ser nulo');
+    }
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'matrizes',
+      {
+        ...matriz.toMap(),
+        'atualizado_em': agora,
+        'sincronizado': 0,
+        'deletado_em': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> excluirMatriz(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'matrizes',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+  }
+
+  Future<bool> matrizNomeExisteNoModelo(
+    String modeloId,
+    String nome, {
+    String? excluiId,
+  }) async {
+    final db = await database;
+    final maps = await db.query(
+      'matrizes',
+      where:
+          'modelo_id = ? AND nome = ? COLLATE NOCASE AND deletado_em IS NULL${excluiId != null ? ' AND id <> ?' : ''}',
+      whereArgs: excluiId != null
+          ? [modeloId, nome.trim(), excluiId]
+          : [modeloId, nome.trim()],
+    );
+    return maps.isNotEmpty;
+  }
+
+  void _validarMatriz(Matriz matriz) {
+    if (matriz.modeloId.isEmpty || matriz.nome.trim().isEmpty) {
+      throw const FormatException('Modelo e nome da matriz são obrigatórios.');
+    }
+    if (!matriz.bicoMm.isFinite || matriz.bicoMm <= 0) {
+      throw const FormatException('O bico deve ser maior que zero.');
+    }
+  }
+
   // ---------- INJETORA_MODELOS ----------
   Future<List<InjetoraModelo>> getInjetoraModelosPorInjetora(
-      String injetoraId) async {
+    String injetoraId,
+  ) async {
     final db = await database;
     final maps = await db.query(
       'injetora_modelos',
@@ -760,7 +1516,8 @@ class DbService {
   }
 
   Future<List<String>> getModeloIdsVinculadosAInjetora(
-      String injetoraId) async {
+    String injetoraId,
+  ) async {
     final vinculos = await getInjetoraModelosPorInjetora(injetoraId);
     return vinculos
         .where((v) => v.modeloId != null)
@@ -769,25 +1526,25 @@ class DbService {
   }
 
   Future<void> vincularModeloAInjetora(
-      String injetoraId, String modeloId) async {
+    String injetoraId,
+    String modeloId,
+  ) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'injetora_modelos',
-      {
-        'injetora_id': injetoraId,
-        'modelo_id': modeloId,
-        'criado_em': agora,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-        'deletado_em': null,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('injetora_modelos', {
+      'injetora_id': injetoraId,
+      'modelo_id': modeloId,
+      'criado_em': agora,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<int> desvincularModeloDeInjetora(
-      String injetoraId, String modeloId) async {
+    String injetoraId,
+    String modeloId,
+  ) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
     // Soft delete nos parametros deste vínculo (via calcados do modelo)
@@ -804,15 +1561,274 @@ class DbService {
         whereArgs: [injetoraId, calc['id']],
       );
     }
-    return await db.update(
-      'injetora_modelos',
-      {
-        'deletado_em': agora,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+    await db.update(
+      'aquecimentos_modelo',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
       where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
       whereArgs: [injetoraId, modeloId],
+    );
+    await db.update(
+      'configuracoes_injecao',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+    );
+    return await db.update(
+      'injetora_modelos',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+    );
+  }
+
+  Future<List<AquecimentoModelo>> getAquecimentosModeloPorInjetora(
+    String injetoraId,
+  ) async {
+    final db = await database;
+    final maps = await db.query(
+      'aquecimentos_modelo',
+      where: 'injetora_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId],
+      orderBy: 'modelo_id ASC',
+    );
+    return maps.map(AquecimentoModelo.fromMap).toList();
+  }
+
+  Future<AquecimentoModelo?> getAquecimentoModelo(
+    String injetoraId,
+    String modeloId,
+  ) async {
+    final db = await database;
+    final maps = await db.query(
+      'aquecimentos_modelo',
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+      limit: 1,
+    );
+    return maps.isEmpty ? null : AquecimentoModelo.fromMap(maps.first);
+  }
+
+  Future<String> salvarAquecimentoModelo({
+    required String injetoraId,
+    required String modeloId,
+    required double aquecimento,
+  }) async {
+    if (!aquecimento.isFinite || aquecimento <= 0) {
+      throw const FormatException('Informe uma temperatura maior que zero.');
+    }
+
+    final db = await database;
+    final id = AquecimentoModelo.idPara(injetoraId, modeloId);
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    final vinculo = await db.query(
+      'injetora_modelos',
+      columns: ['injetora_id'],
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+      limit: 1,
+    );
+    if (vinculo.isEmpty) {
+      throw StateError('O modelo não está vinculado a esta injetora.');
+    }
+    final existente = await db.query(
+      'aquecimentos_modelo',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final criadoEm = existente.isEmpty
+        ? agora
+        : (existente.first['criado_em'] as num).toInt();
+    await db.insert('aquecimentos_modelo', {
+      'id': id,
+      'injetora_id': injetoraId,
+      'modelo_id': modeloId,
+      'aquecimento': aquecimento,
+      'criado_em': criadoEm,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> excluirAquecimentoModelo(
+    String injetoraId,
+    String modeloId,
+  ) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'aquecimentos_modelo',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+    );
+  }
+
+  Future<List<ConfiguracaoInjecao>> getConfiguracoesInjecaoPorInjetora(
+    String injetoraId,
+  ) async {
+    final db = await database;
+    final maps = await db.query(
+      'configuracoes_injecao',
+      where: 'injetora_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId],
+      orderBy: 'modelo_id ASC',
+    );
+    return maps.map(ConfiguracaoInjecao.fromMap).toList();
+  }
+
+  Future<String> salvarConfiguracaoInjecao({
+    required String injetoraId,
+    required String modeloId,
+    double? resfriamento,
+    double? temperaturaBico,
+    double? zona1,
+    double? zona2,
+    double? zona3,
+    double? fluxo,
+    double? pressao,
+    double? dosagemGramas,
+    double? pesoGramas,
+    String? descricao,
+  }) async {
+    final valores = [
+      resfriamento,
+      temperaturaBico,
+      zona1,
+      zona2,
+      zona3,
+      fluxo,
+      pressao,
+      dosagemGramas,
+      pesoGramas,
+    ];
+    if (valores.any(
+      (valor) => valor != null && (!valor.isFinite || valor <= 0),
+    )) {
+      throw const FormatException('Os parâmetros devem ser maiores que zero.');
+    }
+    if (valores.every((valor) => valor == null) &&
+        (descricao == null || descricao.trim().isEmpty)) {
+      throw const FormatException(
+        'Informe pelo menos um parâmetro ou uma descrição.',
+      );
+    }
+
+    final db = await database;
+    final vinculo = await db.query(
+      'injetora_modelos',
+      columns: ['injetora_id'],
+      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [injetoraId, modeloId],
+      limit: 1,
+    );
+    if (vinculo.isEmpty) {
+      throw StateError('O modelo não está vinculado a esta injetora.');
+    }
+
+    final id = ConfiguracaoInjecao.idPara(injetoraId, modeloId);
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    final existente = await db.query(
+      'configuracoes_injecao',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final criadoEm = existente.isEmpty
+        ? agora
+        : (existente.first['criado_em'] as num).toInt();
+    final descricaoLimpa = descricao?.trim();
+    await db.insert('configuracoes_injecao', {
+      'id': id,
+      'injetora_id': injetoraId,
+      'modelo_id': modeloId,
+      'resfriamento': resfriamento,
+      'temperatura_bico': temperaturaBico,
+      'zona_1': zona1,
+      'zona_2': zona2,
+      'zona_3': zona3,
+      'fluxo': fluxo,
+      'pressao': pressao,
+      'dosagem_gramas': dosagemGramas,
+      'peso_gramas': pesoGramas,
+      'descricao': descricaoLimpa == null || descricaoLimpa.isEmpty
+          ? null
+          : descricaoLimpa,
+      'criado_em': criadoEm,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<List<ConfiguracaoGeral>> getConfiguracoesGerais() async {
+    final db = await database;
+    final registros = await db.query(
+      'configuracao_geral',
+      where: 'deletado_em IS NULL',
+      orderBy: 'criado_em ASC',
+    );
+    return registros.map(ConfiguracaoGeral.fromMap).toList();
+  }
+
+  Future<String> salvarConfiguracaoGeral(
+    List<CampoConfiguracaoGeral> campos, {
+    String? id,
+  }) async {
+    final camposLimpos = campos
+        .map(
+          (campo) => CampoConfiguracaoGeral(
+            nome: campo.nome.trim(),
+            texto: campo.texto.trim(),
+          ),
+        )
+        .toList();
+    if (camposLimpos.isEmpty ||
+        camposLimpos.any(
+          (campo) => campo.nome.isEmpty || campo.texto.isEmpty,
+        )) {
+      throw const FormatException(
+        'Cada parâmetro precisa de um nome e de um texto/valor.',
+      );
+    }
+
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    final registroId = id ?? _uuid.v4();
+    final existentes = await db.query(
+      'configuracao_geral',
+      where: 'id = ?',
+      whereArgs: [registroId],
+      limit: 1,
+    );
+    final criadoEm = existentes.isEmpty
+        ? agora
+        : (existentes.first['criado_em'] as num).toInt();
+    final configuracao = ConfiguracaoGeral(
+      id: registroId,
+      campos: camposLimpos,
+      criadoEm: DateTime.fromMillisecondsSinceEpoch(criadoEm),
+      atualizadoEm: DateTime.fromMillisecondsSinceEpoch(agora),
+    );
+    await db.insert('configuracao_geral', {
+      ...configuracao.toMap(),
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return registroId;
+  }
+
+  Future<int> excluirConfiguracaoGeral(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'configuracao_geral',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
     );
   }
 
@@ -843,16 +1859,12 @@ class DbService {
     final db = await database;
     final id = parametro.id ?? _uuid.v4();
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'parametros',
-      {
-        ...parametro.toMap(),
-        'id': id,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('parametros', {
+      ...parametro.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
   }
 
@@ -861,6 +1873,8 @@ class DbService {
     required String injetoraId,
     required List<DosagemImportada> dosagens,
     required String nomeUsuario,
+    double? fluxo,
+    double? pressao,
   }) async {
     final nome = nomeModelo.trim();
     if (nome.isEmpty) {
@@ -869,23 +1883,43 @@ class DbService {
     if (dosagens.isEmpty) {
       throw ArgumentError.value(dosagens, 'dosagens', 'Lista vazia');
     }
+    for (final valor in [fluxo, pressao]) {
+      if (valor != null && (!valor.isFinite || valor <= 0)) {
+        throw const FormatException(
+          'Fluxo e pressão devem ser maiores que zero.',
+        );
+      }
+    }
 
     String normalizarNumeracao(String valor) => valor
         .trim()
         .replaceAll(RegExp(r'\s*r\s*1$', caseSensitive: false), ' R1')
         .replaceAll(RegExp(r'\s+'), ' ')
         .toLowerCase();
-    String normalizarNome(String valor) => valor.trim().toLowerCase();
+    String normalizarNome(String valor) {
+      final minusculo = valor.trim().toLowerCase();
+      const comAcento = 'áàâãäéèêëíìîïóòôõöúùûüç';
+      const semAcento = 'aaaaaeeeeiiiiooooouuuuc';
+      final buffer = StringBuffer();
+      for (final caractere in minusculo.split('')) {
+        final indice = comAcento.indexOf(caractere);
+        buffer.write(indice >= 0 ? semAcento[indice] : caractere);
+      }
+      return buffer.toString().replaceAll(RegExp(r'\s+'), ' ');
+    }
+
     final numeracoes = <String>{};
     for (final dosagem in dosagens) {
       final numeracao = dosagem.numeracao.trim();
       if (numeracao.isEmpty ||
           !dosagem.dosagemGramas.isFinite ||
           dosagem.dosagemGramas <= 0) {
-        throw FormatException('Numeração ou dosagem inválida.');
+        throw const FormatException('Numeração ou dosagem inválida.');
       }
       if (!numeracoes.add(normalizarNumeracao(numeracao))) {
-        throw FormatException('A numeração $numeracao aparece mais de uma vez.');
+        throw FormatException(
+          'A numeração $numeracao aparece mais de uma vez.',
+        );
       }
     }
 
@@ -950,17 +1984,13 @@ class DbService {
         limit: 1,
       );
       if (vinculos.isEmpty) {
-        await txn.insert(
-          'injetora_modelos',
-          {
-            'injetora_id': injetoraId,
-            'modelo_id': modeloId,
-            'criado_em': agora,
-            'atualizado_em': agora,
-            'sincronizado': 0,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('injetora_modelos', {
+          'injetora_id': injetoraId,
+          'modelo_id': modeloId,
+          'criado_em': agora,
+          'atualizado_em': agora,
+          'sincronizado': 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
 
       final calcados = await txn.query(
@@ -973,10 +2003,7 @@ class DbService {
         final numeracao = normalizarNumeracao(
           calcado['numeracao']?.toString() ?? '',
         );
-        calcadoIds.putIfAbsent(
-          numeracao,
-          () => calcado['id'].toString(),
-        );
+        calcadoIds.putIfAbsent(numeracao, () => calcado['id'].toString());
       }
 
       var numeracoesCriadas = 0;
@@ -1013,8 +2040,7 @@ class DbService {
         final parametros = await txn.query(
           'parametros',
           columns: ['id'],
-          where:
-              'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
+          where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
           whereArgs: [injetoraId, calcadoId],
           limit: 1,
         );
@@ -1041,11 +2067,69 @@ class DbService {
           registroId: parametroId,
           campo: 'criacao',
           valorNovo: 'dosagem=${item.dosagemGramas}',
-          contexto:
-              '$nomeInjetora · $nome · Calçado ${item.numeracao.trim()}',
+          contexto: '$nomeInjetora · $nome · Calçado ${item.numeracao.trim()}',
           nomeUsuario: nomeUsuario,
           dataHora: agora,
         );
+      }
+
+      var fluxoAplicado = false;
+      var pressaoAplicada = false;
+      if (fluxo != null || pressao != null) {
+        final todosCalcados = await txn.query(
+          'calcados',
+          columns: ['id'],
+          where: 'modelo_id = ? AND deletado_em IS NULL',
+          whereArgs: [modeloId],
+        );
+        for (final calcado in todosCalcados) {
+          final calcadoId = calcado['id'].toString();
+          final existentes = await txn.query(
+            'parametros',
+            where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
+            whereArgs: [injetoraId, calcadoId],
+            limit: 1,
+          );
+          if (existentes.isEmpty) {
+            await txn.insert('parametros', {
+              'id': _uuid.v4(),
+              'injetora_id': injetoraId,
+              'calcado_id': calcadoId,
+              'dosagem_gramas': null,
+              'fluxo': fluxo,
+              'pressao': pressao,
+              'criado_em': agora,
+              'atualizado_em': agora,
+              'sincronizado': 0,
+            });
+            if (fluxo != null) fluxoAplicado = true;
+            if (pressao != null) pressaoAplicada = true;
+            continue;
+          }
+
+          final parametro = existentes.first;
+          final valores = <String, Object?>{};
+          final fluxoAtual = (parametro['fluxo'] as num?)?.toDouble();
+          if (fluxo != null && (fluxoAtual == null || fluxoAtual <= 0)) {
+            valores['fluxo'] = fluxo;
+            fluxoAplicado = true;
+          }
+          final pressaoAtual = (parametro['pressao'] as num?)?.toDouble();
+          if (pressao != null && (pressaoAtual == null || pressaoAtual <= 0)) {
+            valores['pressao'] = pressao;
+            pressaoAplicada = true;
+          }
+          if (valores.isNotEmpty) {
+            valores['atualizado_em'] = agora;
+            valores['sincronizado'] = 0;
+            await txn.update(
+              'parametros',
+              valores,
+              where: 'id = ?',
+              whereArgs: [parametro['id']],
+            );
+          }
+        }
       }
 
       return ResultadoImportacaoConfiguracao(
@@ -1054,6 +2138,8 @@ class DbService {
         numeracoesCriadas: numeracoesCriadas,
         dosagensCriadas: dosagensCriadas,
         dosagensExistentes: dosagensExistentes,
+        fluxoAplicado: fluxoAplicado,
+        pressaoAplicada: pressaoAplicada,
       );
     });
   }
@@ -1088,11 +2174,7 @@ class DbService {
     final agora = DateTime.now().millisecondsSinceEpoch;
     return await db.update(
       'parametros',
-      {
-        ...parametro.toMap(),
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      {...parametro.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
       where: 'id = ?',
       whereArgs: [parametro.id],
     );
@@ -1109,20 +2191,81 @@ class DbService {
     );
   }
 
+  Future<int> aplicarParametroCategoriaAoModelo({
+    required String injetoraId,
+    required String modeloId,
+    required String categoria,
+    required double valor,
+  }) async {
+    final coluna = switch (categoria) {
+      'fluxo' => 'fluxo',
+      'pressao' => 'pressao',
+      _ => throw ArgumentError.value(categoria, 'categoria'),
+    };
+    if (!valor.isFinite || valor <= 0) {
+      throw const FormatException('O valor deve ser maior que zero.');
+    }
+
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.transaction((txn) async {
+      final vinculo = await txn.query(
+        'injetora_modelos',
+        columns: ['injetora_id'],
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraId, modeloId],
+        limit: 1,
+      );
+      if (vinculo.isEmpty) {
+        throw StateError('O modelo não está vinculado a esta injetora.');
+      }
+
+      final calcados = await txn.query(
+        'calcados',
+        columns: ['id'],
+        where: 'modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [modeloId],
+      );
+      for (final calcado in calcados) {
+        final calcadoId = calcado['id'] as String;
+        final atualizados = await txn.update(
+          'parametros',
+          {coluna: valor, 'atualizado_em': agora, 'sincronizado': 0},
+          where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
+          whereArgs: [injetoraId, calcadoId],
+        );
+        if (atualizados == 0) {
+          await txn.insert('parametros', {
+            'id': _uuid.v4(),
+            'injetora_id': injetoraId,
+            'calcado_id': calcadoId,
+            'dosagem_gramas': null,
+            'fluxo': categoria == 'fluxo' ? valor : null,
+            'pressao': categoria == 'pressao' ? valor : null,
+            'tempo_ciclo_segundos': null,
+            'observacao': null,
+            'criado_em': agora,
+            'atualizado_em': agora,
+            'sincronizado': 0,
+            'deletado_em': null,
+          });
+        }
+      }
+      return calcados.length;
+    });
+  }
+
   Future<String> inserirRegistroMatriz(RegistroMatriz registro) async {
     final db = await database;
     final id = registro.id ?? _uuid.v4();
     final agora = DateTime.now().millisecondsSinceEpoch;
-    await db.insert(
-      'matriz_qualidade',
-      {
-        ...registro.toMap(),
-        'id': id,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-        'deletado_em': null,
-      },
-    );
+    await db.insert('matriz_qualidade', {
+      ...registro.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    });
     return id;
   }
 
@@ -1131,11 +2274,7 @@ class DbService {
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'matriz_qualidade',
-      {
-        'deletado_em': agora,
-        'atualizado_em': agora,
-        'sincronizado': 0,
-      },
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
       where: 'id = ? AND deletado_em IS NULL',
       whereArgs: [id],
     );
@@ -1154,28 +2293,27 @@ class DbService {
   }) async {
     final db = await database;
     final id = _uuid.v4();
-    await db.insert(
-      'historico',
-      {
-        'id': id,
-        'tipo': tipo,
-        'tabela': tabela,
-        'registro_id': registroId,
-        'campo': campo,
-        'valor_antigo': valorAntigo,
-        'valor_novo': valorNovo,
-        'contexto': contexto,
-        'nome_usuario': nomeUsuario,
-        'data_hora': DateTime.now().millisecondsSinceEpoch,
-        'sincronizado': 0,
-      },
-    );
+    await db.insert('historico', {
+      'id': id,
+      'tipo': tipo,
+      'tabela': tabela,
+      'registro_id': registroId,
+      'campo': campo,
+      'valor_antigo': valorAntigo,
+      'valor_novo': valorNovo,
+      'contexto': contexto,
+      'nome_usuario': nomeUsuario,
+      'data_hora': DateTime.now().millisecondsSinceEpoch,
+      'sincronizado': 0,
+    });
   }
 
   Future<List<RegistroHistorico>> getHistorico({
     String? tipo,
     String? tabela,
     String? registroId,
+    String? contexto,
+    int limite = 150,
   }) async {
     final db = await database;
     List<String> whereClauses = [];
@@ -1194,19 +2332,402 @@ class DbService {
       whereClauses.add('registro_id = ?');
       whereArgs.add(registroId);
     }
+    if (contexto != null && contexto.trim().isNotEmpty) {
+      whereClauses.add('contexto LIKE ?');
+      whereArgs.add('%${contexto.trim()}%');
+    }
 
     final maps = await db.query(
       'historico',
       where: whereClauses.isNotEmpty ? whereClauses.join(' AND ') : null,
       whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
       orderBy: 'data_hora DESC',
+      limit: limite,
     );
     return List.generate(
-        maps.length, (i) => RegistroHistorico.fromMap(maps[i]));
+      maps.length,
+      (i) => RegistroHistorico.fromMap(maps[i]),
+    );
   }
 
   Future<int> limparHistorico() async {
     final db = await database;
     return await db.delete('historico');
+  }
+
+  // ---------- OBSERVAÇÕES ----------
+  void _validarObservacao(Observacao observacao) {
+    if (observacao.texto.trim().isEmpty) {
+      throw const FormatException('Escreva uma observação antes de salvar.');
+    }
+    if (!Observacao.tags.contains(observacao.tag)) {
+      throw const FormatException('Escolha uma tag válida.');
+    }
+  }
+
+  Future<List<Observacao>> getObservacoes({String? tag, String? busca}) async {
+    final db = await database;
+    final clausulas = <String>['deletado_em IS NULL'];
+    final argumentos = <Object?>[];
+
+    if (tag != null && tag.isNotEmpty && tag != 'Todas') {
+      clausulas.add('tag = ?');
+      argumentos.add(tag);
+    }
+
+    final termo = busca?.trim() ?? '';
+    if (termo.isNotEmpty) {
+      clausulas.add('(texto LIKE ? OR nome_usuario LIKE ?)');
+      argumentos
+        ..add('%$termo%')
+        ..add('%$termo%');
+    }
+
+    final maps = await db.query(
+      'observacoes',
+      where: clausulas.join(' AND '),
+      whereArgs: argumentos.isEmpty ? null : argumentos,
+      orderBy: 'fixado DESC, criado_em DESC',
+    );
+    return maps.map(Observacao.fromMap).toList();
+  }
+
+  Future<String> inserirObservacao(Observacao observacao) async {
+    _validarObservacao(observacao);
+    final db = await database;
+    final id = observacao.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    final nova = Observacao(
+      id: id,
+      texto: observacao.texto.trim(),
+      tag: observacao.tag,
+      nomeUsuario: observacao.nomeUsuario.trim(),
+      criadoEm: DateTime.fromMillisecondsSinceEpoch(agora),
+      atualizadoEm: DateTime.fromMillisecondsSinceEpoch(agora),
+      fixado: observacao.fixado,
+      concluido: observacao.concluido,
+      cor: observacao.cor,
+      comentarios: observacao.comentarios,
+    );
+    await db.insert('observacoes', {
+      ...nova.toMap(),
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarObservacao(Observacao observacao) async {
+    _validarObservacao(observacao);
+    final id = observacao.id;
+    if (id == null) {
+      throw ArgumentError.value(id, 'observacao.id', 'Não pode ser nulo');
+    }
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'observacoes',
+      {
+        ...observacao.toMap(),
+        'texto': observacao.texto.trim(),
+        'nome_usuario': observacao.nomeUsuario.trim(),
+        'atualizado_em': agora,
+        'sincronizado': 0,
+        'deletado_em': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> excluirObservacao(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'observacoes',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+  }
+
+  /// Reativa uma anotação removida. Usado pelo botão "Desfazer" do aviso.
+  Future<int> restaurarObservacao(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'observacoes',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Registra ou alterna o voto de [usuario] em uma anotação.
+  ///
+  /// Tocar de novo no mesmo botão remove o voto; tocar no botão oposto troca
+  /// 👍 por 👎 (ou vice-versa) sem somar dois votos para a mesma pessoa.
+  /// Retorna o voto resultante: 1 (👍), -1 (👎) ou 0 (sem voto).
+  ///
+  /// [legacyUsuario] permite migrar um voto antigo gravado pelo nome de exibição
+  /// para a identidade atual (id do Supabase).
+  Future<int> votarObservacao({
+    required String id,
+    required String usuario,
+    required bool positivo,
+    String? legacyUsuario,
+  }) async {
+    final db = await database;
+    final voto = positivo ? 1 : -1;
+    return db.transaction((txn) async {
+      final linhas = await txn.query(
+        'observacoes',
+        columns: ['votos_usuarios'],
+        where: 'id = ? AND deletado_em IS NULL',
+        whereArgs: [id],
+      );
+      if (linhas.isEmpty) return 0;
+
+      final votos = Map<String, int>.from(
+        Observacao.decodeVotosUsuarios(linhas.first['votos_usuarios']),
+      );
+
+      // Voto gravado antes desta versão usando o nome de exibição.
+      final legado = legacyUsuario;
+      if (legado != null &&
+          legado.isNotEmpty &&
+          legado != usuario &&
+          votos.containsKey(legado)) {
+        final votoLegado = votos.remove(legado)!;
+        votos.putIfAbsent(usuario, () => votoLegado);
+      }
+
+      final anterior = votos[usuario] ?? 0;
+      final int novoVoto;
+      if (anterior == voto) {
+        votos.remove(usuario);
+        novoVoto = 0;
+      } else {
+        votos[usuario] = voto;
+        novoVoto = voto;
+      }
+
+      // Os contadores são derivados do mapa: nunca ficam dessincronizados.
+      final positivos = votos.values.where((v) => v == 1).length;
+      final negativos = votos.values.where((v) => v == -1).length;
+
+      final agora = DateTime.now().millisecondsSinceEpoch;
+      await txn.update(
+        'observacoes',
+        {
+          'votos_positivos': positivos,
+          'votos_negativos': negativos,
+          'votos_usuarios': Observacao.encodeVotosUsuarios(votos),
+          'atualizado_em': agora,
+          'sincronizado': 0,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      return novoVoto;
+    });
+  }
+
+  // ---------- CATEGORIAS DE MATERIAIS ----------
+
+  Future<List<CategoriaMaterial>> getCategoriasMaterial() async {
+    final db = await database;
+    final maps = await db.query(
+      'categorias_material',
+      where: 'deletado_em IS NULL',
+      orderBy: 'nome COLLATE NOCASE ASC',
+    );
+    return maps.map(CategoriaMaterial.fromMap).toList();
+  }
+
+  Future<String> inserirCategoriaMaterial(CategoriaMaterial categoria) async {
+    final db = await database;
+    final id = categoria.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('categorias_material', {
+      ...categoria.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarCategoriaMaterial(CategoriaMaterial categoria) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'categorias_material',
+      {...categoria.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [categoria.id],
+    );
+  }
+
+  Future<int> excluirCategoriaMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'subcategorias_material',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'categoria_id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+    return db.update(
+      'categorias_material',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Reativa uma categoria removida e as subcategorias que foram removidas
+  /// junto com ela (o "Desfazer" restaura o bloco inteiro).
+  Future<int> restaurarCategoriaMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'subcategorias_material',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'categoria_id = ?',
+      whereArgs: [id],
+    );
+    return db.update(
+      'categorias_material',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<List<SubcategoriaMaterial>> getSubcategoriasMaterial(
+    String categoriaId,
+  ) async {
+    final db = await database;
+    final maps = await db.query(
+      'subcategorias_material',
+      where: 'categoria_id = ? AND deletado_em IS NULL',
+      whereArgs: [categoriaId],
+      orderBy: 'nome COLLATE NOCASE ASC',
+    );
+    return maps.map(SubcategoriaMaterial.fromMap).toList();
+  }
+
+  Future<String> inserirSubcategoriaMaterial(
+    SubcategoriaMaterial subcategoria,
+  ) async {
+    final db = await database;
+    final id = subcategoria.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('subcategorias_material', {
+      ...subcategoria.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarSubcategoriaMaterial(
+    SubcategoriaMaterial subcategoria,
+  ) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'subcategorias_material',
+      {...subcategoria.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [subcategoria.id],
+    );
+  }
+
+  Future<int> excluirSubcategoriaMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'subcategorias_material',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Reativa uma subcategoria removida. Usado pelo botão "Desfazer".
+  Future<int> restaurarSubcategoriaMaterial(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'subcategorias_material',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  // ---------- MATÉRIAS DISPONÍVEIS NA EMPRESA ----------
+
+  Future<List<MateriaDisponivel>> getMateriasDisponiveis() async {
+    final db = await database;
+    final maps = await db.query(
+      'materias_disponiveis',
+      where: 'deletado_em IS NULL',
+      orderBy: 'nome COLLATE NOCASE ASC',
+    );
+    return maps.map(MateriaDisponivel.fromMap).toList();
+  }
+
+  Future<String> inserirMateriaDisponivel(MateriaDisponivel materia) async {
+    final db = await database;
+    final id = materia.id ?? _uuid.v4();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('materias_disponiveis', {
+      ...materia.toMap(),
+      'id': id,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+      'deletado_em': null,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return id;
+  }
+
+  Future<int> atualizarMateriaDisponivel(MateriaDisponivel materia) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materias_disponiveis',
+      {...materia.toMap(), 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [materia.id],
+    );
+  }
+
+  Future<int> excluirMateriaDisponivel(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materias_disponiveis',
+      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Reativa uma matéria-prima removida. Usado pelo botão "Desfazer".
+  Future<int> restaurarMateriaDisponivel(String id) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'materias_disponiveis',
+      {'deletado_em': null, 'atualizado_em': agora, 'sincronizado': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 }

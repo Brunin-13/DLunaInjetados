@@ -4,6 +4,7 @@ class RegistroMatriz {
   final String modeloId;
   final String calcadoId;
   final String classificacao;
+  final double? bico;
   final String? descricao;
   final String nomeUsuario;
   final DateTime criadoEm;
@@ -16,13 +17,14 @@ class RegistroMatriz {
     required this.modeloId,
     required this.calcadoId,
     required this.classificacao,
+    this.bico,
     this.descricao,
     required this.nomeUsuario,
     DateTime? criadoEm,
     DateTime? atualizadoEm,
     this.deletadoEm,
-  })  : criadoEm = criadoEm ?? DateTime.now(),
-        atualizadoEm = atualizadoEm ?? DateTime.now();
+  }) : criadoEm = criadoEm ?? DateTime.now(),
+       atualizadoEm = atualizadoEm ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
     return {
@@ -31,6 +33,7 @@ class RegistroMatriz {
       'modelo_id': modeloId,
       'calcado_id': calcadoId,
       'classificacao': classificacao,
+      'bico': bico,
       'descricao': descricao,
       'nome_usuario': nomeUsuario,
       'criado_em': criadoEm.millisecondsSinceEpoch,
@@ -46,11 +49,13 @@ class RegistroMatriz {
       modeloId: map['modelo_id'] ?? '',
       calcadoId: map['calcado_id'] ?? '',
       classificacao: map['classificacao'] ?? '',
+      bico: (map['bico'] as num?)?.toDouble(),
       descricao: map['descricao'],
       nomeUsuario: map['nome_usuario'] ?? '',
       criadoEm: DateTime.fromMillisecondsSinceEpoch(map['criado_em'] ?? 0),
-      atualizadoEm:
-          DateTime.fromMillisecondsSinceEpoch(map['atualizado_em'] ?? 0),
+      atualizadoEm: DateTime.fromMillisecondsSinceEpoch(
+        map['atualizado_em'] ?? 0,
+      ),
       deletadoEm: map['deletado_em'] != null
           ? DateTime.fromMillisecondsSinceEpoch(map['deletado_em'])
           : null,

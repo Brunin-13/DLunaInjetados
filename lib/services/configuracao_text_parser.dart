@@ -4,60 +4,307 @@ import '../utils/matriz_numeracao_sort.dart';
 class ConfiguracaoLida {
   final String? nomeModelo;
   final List<DosagemImportada> dosagens;
+  final double? fluxo;
+  final double? pressao;
   final String textoReconhecido;
 
   const ConfiguracaoLida({
     required this.nomeModelo,
     required this.dosagens,
+    required this.fluxo,
+    required this.pressao,
     required this.textoReconhecido,
   });
+
+  bool get temConfiguracaoDeMaquina => fluxo != null || pressao != null;
+}
+
+final _nomeModeloRegex = RegExp(
+  r'^\s*[\-•*]?\s*(?:modelo|model)\b\s*[:\-–.]?\s*(.+)$',
+  caseSensitive: false,
+);
+
+// Linhas de parâmetros da máquina não são numeração/dosagem.
+final _parametroRegex = RegExp(
+  r'^\s*(?:zona|fluxo|vaz[aã]o|press[aã]o|temperatura|temp\.?|'
+  r'resfriamento|aquecimento|dica|dosagem|peso|ciclo|inje[cç][aã]o|'
+  r'bico|material|cor|data|cliente|qtd|quantidade|modelo|model)\b',
+  caseSensitive: false,
+);
+
+// Procura "numeração" seguida de "dosagem" em qualquer posição da linha.
+// Aceita separadores como : = - – | ; > » ~ e espaço, e o sufixo g/gr.
+final _dosagemRegex = RegExp(
+  r'(?:^|\D)'
+  r'(\d{1,3}(?:\s*[rR]\s*[1ilIL])?)'
+  r'\s*(?:[:=\-–—~>»|;]+\s*|\s+)'
+  r'(\d{1,4}(?:[.,]\d{1,2})?)'
+  r'\s*(?:g|gr|gramas?)?',
+  caseSensitive: false,
+);
+
+final _numeracaoR1Regex = RegExp(r'\s*[rR]\s*[1ilIL]$');
+final _somenteNumeracaoRegex = RegExp(
+  r'^\s*(\d{2,3}(?:\s*[rR]\s*[1ilIL])?)\s*$',
+  caseSensitive: false,
+);
+final _somenteDosagemRegex = RegExp(
+  r'^\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:g|gr|gramas?)?\s*$',
+  caseSensitive: false,
+);
+final _codigoModeloRegex = RegExp(r'^\s*(\d{3,6})\s*[^\d]*$');
+
+// Fluxo/vazão e pressão costumam vir rotulados na mesma ficha.
+final _fluxoRegex = RegExp(
+  r'\b(?:fluxo|vaz[aã]o)\b\s*[:=\-–]?\s*(\d{1,4}(?:[.,]\d+)?)',
+  caseSensitive: false,
+);
+final _pressaoRegex = RegExp(
+  r'\bpress[aã]o\b(?:\s+de\s+inje[cç][aã]o)?\s*[:=\-–]?\s*'
+  r'(\d{1,4}(?:[.,]\d+)?)',
+  caseSensitive: false,
+);
+
+double? _valorPositivo(RegExp regex, String linha) {
+  final correspondencia = regex.firstMatch(linha);
+  if (correspondencia == null) return null;
+  final valor = double.tryParse(correspondencia.group(1)!.replaceAll(',', '.'));
+  if (valor == null || !valor.isFinite || valor <= 0) return null;
+  return valor;
+}
+
+/// Corrige confusões comuns do OCR em trechos que misturam letras e números,
+/// como "1O5" -> "105", "I40" -> "140" e "S0" -> "50".
+String _normalizarNumeros(String linha) {
+  return linha.replaceAllMapped(RegExp(r'[0-9OoIl|SB]{2,}'), (correspondencia) {
+    final trecho = correspondencia.group(0)!;
+    if (!RegExp(r'\d').hasMatch(trecho)) return trecho;
+    return trecho
+        .replaceAll('O', '0')
+        .replaceAll('o', '0')
+        .replaceAll('I', '1')
+        .replaceAll('l', '1')
+        .replaceAll('|', '1')
+        .replaceAll('S', '5')
+        .replaceAll('B', '8');
+  });
+}
+
+double? _numeroDaNumeracao(String numeracao) {
+  final match = RegExp(r'\d+').firstMatch(numeracao);
+  if (match == null) return null;
+  return double.tryParse(match.group(0)!);
+}
+
+bool _numeracaoPlausivel(String numeracao) {
+  final numero = _numeroDaNumeracao(numeracao);
+  return numero != null && numero >= 10 && numero <= 70;
 }
 
 ConfiguracaoLida analisarTextoConfiguracao(String texto) {
   final linhas = texto.split(RegExp(r'\r?\n'));
-  final nomeModeloRegex =
-      RegExp(r'^\s*(?:modelo|model)\s*[:\-]\s*(.+)$', caseSensitive: false);
-  final linhaDosagemRegex = RegExp(
-    r'^\s*(\d{1,3}\s*(?:r\s*1)?)\s*(?::|=|;|\||\s*-\s*|\s+)\s*'
-    r'(\d{1,4}(?:[.,]\d+)?)\s*(?:g|gr|gramas?)?\s*$',
-    caseSensitive: false,
-  );
   String? nomeModelo;
+  double? fluxo;
+  double? pressao;
   final dosagens = <DosagemImportada>[];
 
-  for (final linha in linhas) {
-    final nomeEncontrado = nomeModeloRegex.firstMatch(linha)?.group(1)?.trim();
+  for (final linhaOriginal in linhas) {
+    final linha = _normalizarNumeros(linhaOriginal);
+
+    final nomeEncontrado = _nomeModeloRegex
+        .firstMatch(linhaOriginal)
+        ?.group(1)
+        ?.trim();
     if (nomeEncontrado != null && nomeEncontrado.isNotEmpty) {
       nomeModelo ??= nomeEncontrado;
     }
 
-    final correspondencia = linhaDosagemRegex.firstMatch(linha);
-    if (correspondencia == null) continue;
+    fluxo ??= _valorPositivo(_fluxoRegex, linha);
+    pressao ??= _valorPositivo(_pressaoRegex, linha);
 
-    final numeracao = correspondencia
-        .group(1)!
-        .trim()
-        .replaceAll(RegExp(r'\s*r\s*1$', caseSensitive: false), ' R1');
-    final dosagem = correspondencia.group(2)!.replaceAll(',', '.');
-    final valorDosagem = double.tryParse(dosagem);
-    if (valorDosagem == null || !valorDosagem.isFinite || valorDosagem <= 0) {
-      continue;
+    if (_parametroRegex.hasMatch(linha)) continue;
+
+    for (final correspondencia in _dosagemRegex.allMatches(linha)) {
+      final numeracao = correspondencia
+          .group(1)!
+          .replaceAll(_numeracaoR1Regex, ' R1')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), ' ');
+      final dosagem = correspondencia.group(2)!.replaceAll(',', '.');
+      final valorDosagem = double.tryParse(dosagem);
+      if (valorDosagem == null || !valorDosagem.isFinite || valorDosagem <= 0) {
+        continue;
+      }
+      if (!_numeracaoPlausivel(numeracao)) continue;
+
+      dosagens.add(
+        DosagemImportada(numeracao: numeracao, dosagemGramas: valorDosagem),
+      );
     }
-
-    dosagens.add(
-      DosagemImportada(
-        numeracao: numeracao,
-        dosagemGramas: valorDosagem,
-      ),
-    );
   }
 
-  dosagens.sort(
-    (a, b) => compararNumeracaoMatriz(a.numeracao, b.numeracao),
-  );
+  // Se o OCR separou as colunas em linhas, junta numeração e dosagem na ordem.
+  if (dosagens.isEmpty) {
+    dosagens.addAll(_parearColunas(linhas));
+  }
+
+  nomeModelo ??= _tituloProvavel(linhas);
+
+  dosagens.sort((a, b) => compararNumeracaoMatriz(a.numeracao, b.numeracao));
   return ConfiguracaoLida(
     nomeModelo: nomeModelo,
     dosagens: List.unmodifiable(dosagens),
+    fluxo: fluxo,
+    pressao: pressao,
     textoReconhecido: texto,
   );
+}
+
+/// Alguns OCRs devolvem a tabela como uma coluna de numerações seguida de uma
+/// coluna de dosagens. Este fallback só roda quando nada foi encontrado antes.
+List<DosagemImportada> _parearColunas(List<String> linhas) {
+  final numeracoes = <String>[];
+  final dosagens = <double>[];
+
+  for (final linhaOriginal in linhas) {
+    final linha = _normalizarNumeros(linhaOriginal);
+    final numeracao = _somenteNumeracaoRegex
+        .firstMatch(linha)
+        ?.group(1)
+        ?.trim();
+    if (numeracao != null && _numeracaoPlausivel(numeracao)) {
+      numeracoes.add(numeracao.replaceAll(_numeracaoR1Regex, ' R1').trim());
+      continue;
+    }
+    final dosagem = _somenteDosagemRegex.firstMatch(linha)?.group(1);
+    if (dosagem != null) {
+      final valor = double.tryParse(dosagem.replaceAll(',', '.'));
+      // Dosagens de sapato ficam acima de 50 g; isso evita confundir com
+      // numerações soltas que sobraram da outra coluna.
+      if (valor != null && valor.isFinite && valor >= 50 && valor <= 5000) {
+        dosagens.add(valor);
+      }
+    }
+  }
+
+  if (numeracoes.length < 2 || numeracoes.length != dosagens.length) {
+    return const [];
+  }
+
+  return [
+    for (var i = 0; i < numeracoes.length; i++)
+      DosagemImportada(numeracao: numeracoes[i], dosagemGramas: dosagens[i]),
+  ];
+}
+
+/// Quando a foto não tem o rótulo "Modelo:", usa o código ou o primeiro título.
+String? _tituloProvavel(List<String> linhas) {
+  const ignorados = {
+    'aquecimento',
+    'bico',
+    'ciclo',
+    'cliente',
+    'cor',
+    'data',
+    'dica',
+    'dosagem',
+    'dosagens',
+    'fluxo',
+    'injeção',
+    'injecao',
+    'material',
+    'model',
+    'modelo',
+    'numeracao',
+    'numeração',
+    'numeracoes',
+    'numerações',
+    'observacao',
+    'observação',
+    'peso',
+    'pesos',
+    'pressao',
+    'pressão',
+    'quantidade',
+    'qtd',
+    'resfriamento',
+    'tamanho',
+    'tamanhos',
+    'temperatura',
+    'vazao',
+    'vazão',
+    'zona',
+  };
+
+  // Prefixos que indicam parâmetro da máquina, mesmo com pequenos erros do
+  // OCR (ex.: "Aqecimenta" em vez de "Aquecimento").
+  const prefixosIgnorados = [
+    'aqec',
+    'aquec',
+    'bic',
+    'client',
+    'dica',
+    'dosag',
+    'flux',
+    'inje',
+    'material',
+    'model',
+    'numer',
+    'peso',
+    'press',
+    'quant',
+    'resfri',
+    'taman',
+    'temperat',
+    'vaz',
+    'zon',
+  ];
+
+  bool ehLinhaIgnorada(String texto) {
+    if (_dosagemRegex.hasMatch(texto)) return true;
+    if (_fluxoRegex.hasMatch(texto) || _pressaoRegex.hasMatch(texto)) {
+      return true;
+    }
+    if (_parametroRegex.hasMatch(texto)) return true;
+    final minusculo = texto.toLowerCase();
+    for (final prefixo in prefixosIgnorados) {
+      if (minusculo.startsWith(prefixo)) return true;
+    }
+    final primeiraPalavra = RegExp(
+      r'^[A-Za-zÀ-ÿ]+',
+    ).firstMatch(texto)?.group(0)?.toLowerCase();
+    return primeiraPalavra != null && ignorados.contains(primeiraPalavra);
+  }
+
+  // Primeiro tenta um código de modelo isolado de 4 a 6 dígitos (ex.: 3120).
+  // Códigos de 3 dígitos ficam para o fim, pois podem ser dosagens.
+  var examinadas = 0;
+  for (final linha in linhas) {
+    final texto = linha.trim();
+    if (texto.isEmpty) continue;
+    examinadas++;
+    if (examinadas > 10) break;
+    final codigo = _codigoModeloRegex.firstMatch(_normalizarNumeros(texto));
+    if (codigo != null && codigo.group(1)!.length >= 4) {
+      return codigo.group(1);
+    }
+  }
+
+  for (final linha in linhas) {
+    final texto = linha.trim();
+    if (texto.length < 2) continue;
+    if (ehLinhaIgnorada(texto)) continue;
+    if (!RegExp(r'[A-Za-zÀ-ÿ]').hasMatch(texto)) continue;
+    return texto;
+  }
+
+  // Último recurso: qualquer código numérico isolado de 3 a 6 dígitos.
+  for (final linha in linhas) {
+    final codigo = _codigoModeloRegex.firstMatch(
+      _normalizarNumeros(linha.trim()),
+    );
+    if (codigo != null) return codigo.group(1);
+  }
+
+  return null;
 }

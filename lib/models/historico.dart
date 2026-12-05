@@ -1,6 +1,7 @@
 class RegistroHistorico {
   final String? id;
-  final String tipo; // 'injetora', 'modelo', 'calcado', 'parametro', 'injetora_modelo'
+  final String
+  tipo; // 'injetora', 'modelo', 'calcado', 'parametro', 'injetora_modelo'
   final String tabela;
   final String registroId;
   final String campo;

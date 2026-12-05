@@ -3,11 +3,7 @@ class InjetoraModelo {
   final String? modeloId;
   final DateTime? criadoEm;
 
-  InjetoraModelo({
-    this.injetoraId,
-    this.modeloId,
-    this.criadoEm,
-  });
+  InjetoraModelo({this.injetoraId, this.modeloId, this.criadoEm});
 
   Map<String, dynamic> toMap() {
     return {

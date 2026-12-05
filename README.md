@@ -6,15 +6,19 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 
 - **Acesso:** não exige conta. O operador informa apenas o nome, salvo neste aparelho.
 - **Injetoras:** cadastro, edição e exclusão de máquinas. Cada uma mostra quantos modelos estão vinculados.
-- **Modelos de sapato:** cadastro com nome, código, numerações, cor e observações. Inclui busca.
-- **Importação por imagem (Android):** tira uma foto ou escolhe uma imagem para reconhecer localmente o modelo, as numerações e as dosagens. Revise e corrija os dados antes de salvar; configurações existentes não são sobrescritas.
+- **Modelos de sapato:** cadastro com nome, pares por hora (aceita números e letras, ex.: `120` ou `100-130`), código, cor e observações. O valor de pares por hora aparece como descrição do modelo na lista. Inclui busca e edição rápida pelo ícone de engrenagem dentro do modelo.
+- **Importação por imagem (Android):** tira uma foto ou escolhe uma imagem para reconhecer localmente o modelo, as numerações, as dosagens, o fluxo e a pressão. O modelo é criado se não existir ou reaproveitado se já existir, e os dados entram nas abas correspondentes. Revise e corrija antes de salvar; configurações existentes não são sobrescritas.
 - **Atualização no Android:** verifica uma nova versão ao abrir o app e permite baixar o APK do GitHub Releases. A instalação é confirmada pelo Android e preserva os dados locais.
 - **Navegação por categorias:** telas agrupadas em menus verticais expansíveis; no celular, o menu abre pelo botão ☰, e no computador permanece visível à esquerda.
 - **Peso do calçado:** peso real em gramas cadastrado por modelo e numeração, separado da dosagem da injetora.
+- **Materiais por modelo:** cadastro de título, densidade (g/cm³), volume (cm³) e peso (g).
+- **Configuração geral:** várias fichas independentes de máquinas, cada uma com um modelo (ex.: 6607) e os parâmetros que você quiser (Resfriamento, Temperatura Bico, Zona 1, Zona 2, Pressão, Fluxo...). Dá para criar quantas fichas e quantos parâmetros precisar; campos em branco não são salvos. Em bases Supabase existentes, aplique as migrations `supabase/migrations/20261201_configuracoes_injecao.sql` e `supabase/migrations/20261201_configuracao_geral.sql` antes de sincronizar.
+- **Matrizes por modelo:** dentro de cada modelo, a aba **Matriz** permite criar quantas matrizes precisar; cada uma tem apenas o nome e o bico em **mm**. Em bases Supabase existentes, aplique `supabase/migrations/20261201_matrizes.sql` antes de sincronizar.
 - **Dosagem por peso:** vincula modelos a injetoras com peso em gramas, tempo de ciclo e observação. Uma máquina pode ter vários modelos, cada um com seu próprio peso.
 - **Histórico:** registra quem alterou, o que mudou (valor antigo e novo) e quando. Filtrável por máquina ou modelo.
 - **Offline-first:** funciona sem internet, salvando localmente no SQLite. Ao detectar que a rede voltou, tenta sincronizar automaticamente; também tenta novamente ao reabrir o app. O botão de nuvem continua disponível para sincronização manual.
-- **Exportação:** exporta dados em CSV para compartilhar com o supervisor.
+- **Sincronização rápida:** as alterações são enviadas assim que são salvas e os outros aparelhos recebem um aviso em tempo real (Supabase Realtime) para atualizar as telas abertas. Como reserva, o app sincroniza automaticamente a cada 30 segundos enquanto estiver aberto.
+- **Limpeza automática:** depois de confirmar na nuvem, o app remove silenciosamente do aparelho o que não é mais necessário (registros já excluídos, histórico com mais de 90 dias e conflitos resolvidos) e compacta o banco local. Os dados ativos permanecem no aparelho para o uso offline.
 - **Atenção:** a sincronização usa acesso anônimo do Supabase. Qualquer pessoa com o aplicativo e sua chave publicável pode acessar os dados compartilhados; use somente com um grupo confiável e não armazene dados sensíveis.
 
 ## Telas
@@ -23,9 +27,11 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 |------|-----------|
 | Injetoras | Lista todas as máquinas cadastradas. Botão "+" para adicionar. |
 | Modelos | Lista todos os modelos de sapato com busca por nome/código. |
-| Importar configuração | Disponível no Android, reconhece texto no aparelho e permite revisar numerações e dosagens antes de gravar. A imagem não é enviada à nuvem. |
+| Importar configuração | Disponível no Android, reconhece texto no aparelho e permite revisar numerações, dosagens, fluxo e pressão antes de gravar. Reaproveita o modelo quando ele já existe. A imagem não é enviada à nuvem. |
 | Atualizações | No Android, avisa quando há uma nova versão publicada no Supabase Storage. |
-| Dosagens | Visão cruzada: máquina → modelo → peso. |
+| Dosagens | Visão por máquina e modelo, com as numerações recolhidas dentro de cada modelo. |
+| Materiais | Densidade, volume e peso dos materiais associados a cada modelo. |
+| Cadastros → Configuração geral | Lista de fichas por modelo (6607, 4929...), cada uma com os parâmetros que você quiser, sem vínculo com máquina. |
 | Histórico | Todas as alterações registradas, com filtro. |
 
 ### Publicar atualizações do APK
@@ -33,8 +39,8 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 O app procura o arquivo `latest.json` e os APKs nos assets do GitHub Release mais recente em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para que os celulares baixem os arquivos sem credenciais. O arquivo `latest.json` é obrigatório como asset do Release; sem ele, o GitHub responde HTTP 404 ao verificar atualizações.
 
 1. Antes de tornar público o repositório, revise o código e o histórico completo para remover credenciais privadas, chaves `service_role` e chaves de assinatura. Tornar o repositório público expõe todo o código e histórico.
-2. Gere os instaladores separados por arquitetura com `flutter build apk --release --split-per-abi`.
-3. No GitHub, crie um Release publicado (não rascunho nem pré-lançamento) e anexe os três APKs gerados em `build/app/outputs/flutter-apk/` e o arquivo `updates/latest.json`.
+2. Gere os instaladores com `.\scripts\gerar_apk.ps1`. Os arquivos ficam em `dist/` com nomes amigáveis (`DLunaInjetados-armeabi-v7a.apk`, `DLunaInjetados-arm64-v8a.apk` e `DLunaInjetados-x86_64.apk`). Para um único arquivo grande, use `.\scripts\gerar_apk.ps1 -Universal`, que gera `dist/DLunaInjetados.apk`.
+3. No GitHub, crie um Release publicado (não rascunho nem pré-lançamento) e anexe os APKs de `dist/` e o arquivo `updates/latest.json`.
 4. Em cada versão, incremente `version` e `build_number` em `pubspec.yaml`, atualize esses valores e as notas em `updates/latest.json`, gere os APKs e publique os quatro arquivos no novo Release.
 
 Os nomes dos assets devem corresponder exatamente aos caminhos em `latest.json`. O app verifica a versão ao iniciar no Android; também é possível iniciar a verificação pelo menu do usuário. A atualização exige internet e a mesma assinatura/chave usada para instalar a versão anterior; o Android sempre pede confirmação para instalar. A primeira versão que contém o atualizador ainda precisa ser instalada e distribuída manualmente.
@@ -132,6 +138,72 @@ O APK será gerado em:
 build/app/outputs/flutter-apk/app-release.apk
 ```
 
+### Assinatura de release
+
+O build de release usa a chave em `android/key.properties` e o keystore
+`android/app/upload-keystore.jks`. Os dois ficam fora do Git.
+
+```properties
+storePassword=...
+keyPassword=...
+keyAlias=dluna
+storeFile=upload-keystore.jks
+```
+
+Sem esse arquivo, o Gradle cai temporariamente na chave de debug para não
+travar o desenvolvimento. Para conferir a assinatura:
+
+```powershell
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs `
+  build\app\outputs\flutter-apk\app-release.apk
+```
+
+**Guarde o keystore e as senhas em local seguro.** Trocar a chave depois
+impede a atualização por cima de uma instalação existente.
+
+### Publicação automática (GitHub Actions)
+
+- `.github/workflows/ci.yml`: roda `flutter analyze` e `flutter test` em cada
+  push/PR.
+- `.github/workflows/release.yml`: ao enviar uma tag `v*`, roda os testes,
+  gera o APK **arm64-v8a** assinado, cria o `latest.json` e publica os dois no
+  GitHub Releases (é de onde o app baixa as atualizações).
+
+Configure os secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` e
+`KEY_PASSWORD` no repositório. Para gerar o base64 do keystore:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("android\app\upload-keystore.jks"))
+```
+
+Para publicar:
+
+```powershell
+git tag v1.8.2
+git push origin v1.8.2
+```
+
+### Gerar com nome amigável (DLunaInjetados)
+
+```powershell
+# Três APKs menores, um por arquitetura, em dist/
+.\scripts\gerar_apk.ps1
+
+# Um único APK compatível com todos os celulares, em dist/DLunaInjetados.apk
+.\scripts\gerar_apk.ps1 -Universal
+```
+
+Os nomes gerados em `dist/` são os mesmos usados em `updates/latest.json`:
+`DLunaInjetados-armeabi-v7a.apk`, `DLunaInjetados-arm64-v8a.apk` e
+`DLunaInjetados-x86_64.apk`.
+
+### Reduzindo o tamanho do APK
+
+- Prefira **um APK por arquitetura**: `flutter build apk --release --split-per-abi`. Cada arquivo gerado em `build/app/outputs/flutter-apk/` fica bem menor que o APK universal.
+- Dependências que não eram usadas (`csv`, `pdf` e `printing`) foram removidas do projeto.
+- Os recursos do Android foram limitados aos idiomas `pt` e `en`.
+- O maior componente restante é o ML Kit (leitura de imagem). Ele é necessário para a importação por foto e por isso não deve ser removido. Se quiser reduzir mais, o próximo passo é reativar o R8 (`isMinifyEnabled`/`isShrinkResources`) em `android/app/build.gradle.kts` e testar a leitura de imagem em um celular real antes de publicar, pois o ML Kit usa reflexão.
+
 ### Aplicativo para Windows
 
 Requer Windows 10 ou superior e o Visual Studio Build Tools com a carga
@@ -163,10 +235,14 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 #### 2. Rodar o schema SQL
 - No painel do Supabase, vá em **SQL Editor**.
 - Cole o conteúdo do arquivo `supabase/schema.sql` e execute.
-- Isso cria as tabelas `injetoras`, `modelos_sapato`, `calcados`, `injetora_modelos`, `parametros`, `matriz_qualidade` e `historico`, com RLS habilitado para sincronização anônima.
+- Isso cria as tabelas `injetoras`, `modelos_sapato`, `materiais`, `calcados`, `injetora_modelos`, `aquecimentos_modelo`, `parametros`, `matriz_qualidade` e `historico`, com RLS habilitado para sincronização anônima.
 - Se o projeto já tinha o schema anterior, execute também `supabase/migrations/20261130_add_injetora_modelos_updated_at.sql` no SQL Editor para habilitar a sincronização dos vínculos.
 - Para projetos existentes, execute `supabase/migrations/20261130_add_matriz_qualidade.sql` para habilitar a nova Matriz de qualidade.
 - Execute `supabase/migrations/20261130_add_peso_calcado.sql` para adicionar o peso real do calçado às numerações existentes.
+- Execute `supabase/migrations/20261203_modelos_pares_por_hora.sql` para adicionar o campo **pares por hora** aos modelos.
+- Execute `supabase/migrations/20261203_sync_tempo_real.sql` para habilitar o Realtime e as alterações aparecerem quase na hora nos outros aparelhos. Sem essa migração o app continua atualizando pela verificação a cada 30 segundos.
+- Para projetos existentes, execute `supabase/migrations/20261201_materiais_aquecimento_modelo.sql`. Ela cria o catálogo de materiais e migra os aquecimentos antigos por numeração para o nível de injetora + modelo.
+- Execute `supabase/migrations/20261204_observacoes_votos.sql` e `supabase/migrations/20261205_observacoes_votos_usuarios.sql` para habilitar a votação 👍👎 das Anotações. A segunda migração guarda o voto de cada pessoa e evita votos repetidos.
 - Se você já executou `supabase/migrations/20261130_require_supabase_auth.sql`, execute `supabase/migrations/20261130_restore_anon_sync.sql` para permitir novamente a sincronização sem login. Não execute a migração `require_supabase_auth.sql` para esta versão.
 
 #### 3. Identificação dos operadores

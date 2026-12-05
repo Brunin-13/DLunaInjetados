@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../services/db_service.dart';
+import '../services/recarga_por_aba.dart';
 import '../services/sync_service.dart';
 import '../utils/matriz_numeracao_sort.dart';
+import '../widgets/esqueleto.dart';
 
 class _GrupoMatriz {
   final List<Map<String, dynamic>> registros;
@@ -19,11 +21,18 @@ class MatrizScreen extends StatefulWidget {
   State<MatrizScreen> createState() => _MatrizScreenState();
 }
 
-class _MatrizScreenState extends State<MatrizScreen> {
+class _MatrizScreenState extends State<MatrizScreen>
+    with RecargaAoFicarVisivel<MatrizScreen> {
   List<Map<String, dynamic>> _registros = [];
   bool _carregando = true;
   String _busca = '';
   String _filtro = 'Todos';
+
+  @override
+  int get indiceAba => 1;
+
+  @override
+  Future<void> recarregar() => _carregar();
 
   @override
   void initState() {
@@ -64,7 +73,8 @@ class _MatrizScreenState extends State<MatrizScreen> {
     final termo = _busca.trim().toLowerCase();
     final grupos = <String, List<Map<String, dynamic>>>{};
     for (final registro in _registros) {
-      final chave = '${registro['injetora_id']}|'
+      final chave =
+          '${registro['injetora_id']}|'
           '${registro['modelo_id']}|${registro['calcado_id']}';
       grupos.putIfAbsent(chave, () => []).add(registro);
     }
@@ -114,16 +124,17 @@ class _MatrizScreenState extends State<MatrizScreen> {
     return resultado;
   }
 
-  Color _corClassificacao(String classificacao) {
+  Color _corClassificacao(BuildContext context, String classificacao) {
+    final cores = Theme.of(context).colorScheme;
     switch (classificacao) {
       case 'Aprovada':
-        return Colors.green;
+        return cores.secondary;
       case 'Precisa de ajuste':
-        return Colors.orange;
+        return cores.tertiary;
       case 'Refugo':
-        return Colors.red;
+        return cores.error;
       default:
-        return Colors.grey;
+        return cores.onSurfaceVariant;
     }
   }
 
@@ -155,11 +166,11 @@ class _MatrizScreenState extends State<MatrizScreen> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text(
-              'Remover',
-              style: TextStyle(color: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
+            child: const Text('Remover'),
           ),
         ],
       ),
@@ -184,8 +195,9 @@ class _MatrizScreenState extends State<MatrizScreen> {
     try {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome == null || nome.isEmpty) return;
-      final resultado =
-          await SyncService.instance.sincronizar(nomeUsuario: nome);
+      final resultado = await SyncService.instance.sincronizar(
+        nomeUsuario: nome,
+      );
       if (mounted && resultado['sucesso'] != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -212,59 +224,71 @@ class _MatrizScreenState extends State<MatrizScreen> {
   }
 
   Future<void> _mostrarRegistros(_GrupoMatriz grupo) async {
+    final registros = List<Map<String, dynamic>>.from(grupo.registros);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.7,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  '${grupo.principal['modelo_nome']} · '
-                  'Numeração ${grupo.principal['numeracao']}',
-                  style: Theme.of(context).textTheme.titleLarge,
-                  textAlign: TextAlign.center,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, _) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.7,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    '${grupo.principal['modelo_nome']} · '
+                    'Numeração ${grupo.principal['numeracao']}',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: grupo.registros.length,
-                  itemBuilder: (context, index) {
-                    final registro = grupo.registros[index];
-                    final classificacao =
-                        registro['classificacao'] as String? ?? '';
-                    final data = DateTime.fromMillisecondsSinceEpoch(
-                      registro['criado_em'] as int? ?? 0,
-                    );
-                    return ListTile(
-                      leading: Icon(
-                        _iconeClassificacao(classificacao),
-                        color: _corClassificacao(classificacao),
-                      ),
-                      title: Text(classificacao),
-                      subtitle: Text(
-                        '${DateFormat('dd/MM HH:mm').format(data)}'
-                        '${(registro['nome_usuario'] as String?)?.isNotEmpty == true ? ' · ${registro['nome_usuario']}' : ''}'
-                        '${(registro['descricao'] as String?)?.isNotEmpty == true ? '\n${registro['descricao']}' : ''}',
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Remover classificação',
-                        icon:
-                            const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () async {
-                          if (await _excluir(registro) && context.mounted) {
-                            Navigator.pop(context);
-                          }
-                        },
-                      ),
-                    );
-                  },
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: registros.length,
+                    itemBuilder: (context, index) {
+                      final registro = registros[index];
+                      final classificacao =
+                          registro['classificacao'] as String? ?? '';
+                      final data = DateTime.fromMillisecondsSinceEpoch(
+                        registro['criado_em'] as int? ?? 0,
+                      );
+                      final metadados = [
+                        DateFormat('dd/MM HH:mm').format(data),
+                        if ((registro['nome_usuario'] as String?)?.isNotEmpty ==
+                            true)
+                          registro['nome_usuario'] as String,
+                      ].join(' · ');
+                      final descricao =
+                          (registro['descricao'] as String?)?.trim() ?? '';
+                      return ListTile(
+                        leading: Icon(
+                          _iconeClassificacao(classificacao),
+                          color: _corClassificacao(context, classificacao),
+                        ),
+                        title: Text(classificacao),
+                        subtitle: Text(
+                          '$metadados${descricao.isEmpty ? '' : '\n$descricao'}',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remover classificação',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          onPressed: () async {
+                            if (await _excluir(registro) &&
+                                sheetContext.mounted) {
+                              Navigator.pop(sheetContext);
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -283,9 +307,9 @@ class _MatrizScreenState extends State<MatrizScreen> {
           children: [
             Text(
               '$quantidade',
-              style: TextStyle(
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
                 color: cor,
-                fontSize: 18,
+
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -294,7 +318,9 @@ class _MatrizScreenState extends State<MatrizScreen> {
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: cor, fontSize: 11),
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: cor),
             ),
           ],
         ),
@@ -305,16 +331,57 @@ class _MatrizScreenState extends State<MatrizScreen> {
   @override
   Widget build(BuildContext context) {
     final grupos = _gruposFiltrados;
-    final aprovadas =
-        _registros.where((r) => r['classificacao'] == 'Aprovada').length;
+    final aprovadas = _registros
+        .where((r) => r['classificacao'] == 'Aprovada')
+        .length;
     final ajustes = _registros
         .where((r) => r['classificacao'] == 'Precisa de ajuste')
         .length;
-    final refugos =
-        _registros.where((r) => r['classificacao'] == 'Refugo').length;
+    final refugos = _registros
+        .where((r) => r['classificacao'] == 'Refugo')
+        .length;
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.fact_check_outlined,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Controle de qualidade',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${_registros.length} classificações registradas',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: TextField(
@@ -345,90 +412,98 @@ class _MatrizScreenState extends State<MatrizScreen> {
         ),
         Expanded(
           child: _carregando
-              ? const Center(child: CircularProgressIndicator())
+              ? const EsqueletoLista()
               : grupos.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _registros.isEmpty
+                              ? Icons.fact_check_outlined
+                              : Icons.search_off,
+                          size: 52,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
                           _registros.isEmpty
                               ? 'Nenhuma peça classificada ainda.'
                               : 'Nenhum registro corresponde à busca ou filtro.',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16),
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _carregar,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
-                        itemCount: grupos.length,
-                        itemBuilder: (context, index) {
-                          final grupo = grupos[index];
-                          final principal = grupo.principal;
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => _mostrarRegistros(grupo),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _carregar,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
+                    itemCount: grupos.length,
+                    itemBuilder: (context, index) {
+                      final grupo = grupos[index];
+                      final principal = grupo.principal;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => _mostrarRegistros(grupo),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${principal['injetora_nome']} · '
+                                  '${principal['modelo_nome']}',
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Numeração ${principal['numeracao']}',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
                                   children: [
-                                    Text(
-                                      '${principal['injetora_nome']} · '
-                                      '${principal['modelo_nome']}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                    _celulaMatriz(
+                                      'Aprovada',
+                                      _contar(grupo.registros, 'Aprovada'),
+                                      _corClassificacao(context, 'Aprovada'),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Numeração ${principal['numeracao']}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium,
+                                    const SizedBox(width: 8),
+                                    _celulaMatriz(
+                                      'Ajuste',
+                                      _contar(
+                                        grupo.registros,
+                                        'Precisa de ajuste',
+                                      ),
+                                      _corClassificacao(
+                                        context,
+                                        'Precisa de ajuste',
+                                      ),
                                     ),
-                                    const SizedBox(height: 12),
-                                    Row(
-                                      children: [
-                                        _celulaMatriz(
-                                          'Aprovada',
-                                          _contar(grupo.registros, 'Aprovada'),
-                                          _corClassificacao('Aprovada'),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _celulaMatriz(
-                                          'Ajuste',
-                                          _contar(
-                                            grupo.registros,
-                                            'Precisa de ajuste',
-                                          ),
-                                          _corClassificacao(
-                                            'Precisa de ajuste',
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _celulaMatriz(
-                                          'Refugo',
-                                          _contar(grupo.registros, 'Refugo'),
-                                          _corClassificacao('Refugo'),
-                                        ),
-                                      ],
+                                    const SizedBox(width: 8),
+                                    _celulaMatriz(
+                                      'Refugo',
+                                      _contar(grupo.registros, 'Refugo'),
+                                      _corClassificacao(context, 'Refugo'),
                                     ),
                                   ],
                                 ),
-                              ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
-                    ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ),
       ],
     );

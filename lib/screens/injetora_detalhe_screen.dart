@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/injetora.dart';
 import '../config/unidades.dart';
 import 'modelos_da_injetora_screen.dart';
@@ -43,6 +43,7 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
         title: Text(widget.injetora.nome),
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
           tabs: const [
             Tab(text: 'Modelos', icon: Icon(Icons.checkroom)),
             Tab(text: 'Dosagens', icon: Icon(Icons.fitness_center)),
@@ -78,21 +79,6 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
           ),
         ],
       ),
-      floatingActionButton: _tabController.index == 0
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ModelosDaInjetoraScreen(
-                    injetora: widget.injetora,
-                    onModelosAtualizados: _atualizarModelosDaInjetora,
-                  ),
-                ),
-              ).then((_) => _atualizarModelosDaInjetora()),
-              icon: const Icon(Icons.add),
-              label: const Text('Vincular modelo'),
-            )
-          : null,
     );
   }
 }

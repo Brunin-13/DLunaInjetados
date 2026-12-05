@@ -4,10 +4,12 @@
 .packages
 pubspec.lock
 build/
+dist/
 .idea/
 *.iml
 *.keystore
 *.jks
+android/key.properties
 *.keychain
 *.p12
 *.password.properties
@@ -18,4 +20,7 @@ ios/*.p12
 ios/*.mobileprovision
 .DS_Store
 *.log
+*.rar
+temp_read.py
+.vscode/
 lib/config/supabase_config.dart

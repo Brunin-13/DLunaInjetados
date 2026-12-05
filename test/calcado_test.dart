@@ -15,10 +15,7 @@ void main() {
   });
 
   test('keeps the weight optional for existing shoes', () {
-    final calcado = Calcado(
-      modeloId: 'modelo-1',
-      numeracao: '38',
-    );
+    final calcado = Calcado(modeloId: 'modelo-1', numeracao: '38');
 
     expect(Calcado.fromMap(calcado.toMap()).pesoGramas, isNull);
   });

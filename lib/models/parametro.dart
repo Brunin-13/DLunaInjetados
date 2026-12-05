@@ -9,6 +9,7 @@ class Parametro {
   final String? observacao;
   final DateTime criadoEm;
   final DateTime? atualizadoEm;
+  final DateTime? deletadoEm;
 
   Parametro({
     this.id,
@@ -21,6 +22,7 @@ class Parametro {
     this.observacao,
     DateTime? criadoEm,
     this.atualizadoEm,
+    this.deletadoEm,
   }) : criadoEm = criadoEm ?? DateTime.now();
 
   Map<String, dynamic> toMap() {
@@ -35,6 +37,7 @@ class Parametro {
       'observacao': observacao,
       'criado_em': criadoEm.millisecondsSinceEpoch,
       'atualizado_em': atualizadoEm?.millisecondsSinceEpoch,
+      'deletado_em': deletadoEm?.millisecondsSinceEpoch,
     };
   }
 
@@ -45,12 +48,17 @@ class Parametro {
       calcadoId: map['calcado_id'] ?? '',
       dosagemGramas: (map['dosagem_gramas'] ?? 0).toDouble(),
       fluxo: map['fluxo'] != null ? (map['fluxo'] as num).toDouble() : null,
-      pressao: map['pressao'] != null ? (map['pressao'] as num).toDouble() : null,
+      pressao: map['pressao'] != null
+          ? (map['pressao'] as num).toDouble()
+          : null,
       tempoCicloSegundos: map['tempo_ciclo_segundos'],
       observacao: map['observacao'],
       criadoEm: DateTime.fromMillisecondsSinceEpoch(map['criado_em'] ?? 0),
       atualizadoEm: map['atualizado_em'] != null
           ? DateTime.fromMillisecondsSinceEpoch(map['atualizado_em'])
+          : null,
+      deletadoEm: map['deletado_em'] != null
+          ? DateTime.fromMillisecondsSinceEpoch(map['deletado_em'])
           : null,
     );
   }
@@ -66,6 +74,7 @@ class Parametro {
     String? observacao,
     DateTime? criadoEm,
     DateTime? atualizadoEm,
+    DateTime? deletadoEm,
   }) {
     return Parametro(
       id: id ?? this.id,
@@ -78,6 +87,7 @@ class Parametro {
       observacao: observacao ?? this.observacao,
       criadoEm: criadoEm ?? this.criadoEm,
       atualizadoEm: atualizadoEm ?? this.atualizadoEm,
+      deletadoEm: deletadoEm ?? this.deletadoEm,
     );
   }
 }

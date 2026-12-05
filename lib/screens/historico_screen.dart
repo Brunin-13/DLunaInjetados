@@ -1,6 +1,11 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
+import '../services/recarga_por_aba.dart';
 import '../models/historico.dart';
+import '../widgets/esqueleto.dart';
+import '../widgets/estado_vazio.dart';
 import 'package:intl/intl.dart';
 
 class HistoricoScreen extends StatefulWidget {
@@ -10,34 +15,84 @@ class HistoricoScreen extends StatefulWidget {
   State<HistoricoScreen> createState() => _HistoricoScreenState();
 }
 
-class _HistoricoScreenState extends State<HistoricoScreen> {
+class _HistoricoScreenState extends State<HistoricoScreen>
+    with RecargaAoFicarVisivel<HistoricoScreen> {
+  static const int _tamanhoPagina = 150;
+
   List<RegistroHistorico> _registros = [];
   bool _carregando = true;
-  String _filtroTipo = 'todos'; // todos, injetora, modelo, calcado, parametro
+  String _filtroTipo =
+      'todos'; // todos, injetora, modelo, calcado, parametro, material
   String _filtroContexto = ''; // filtro livre por contexto
+  int _limite = _tamanhoPagina;
+  bool _temMais = false;
+  bool _carregandoMais = false;
+  int _consultaAtual = 0;
+  Timer? _debounceBusca;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  int get indiceAba => 4;
+
+  @override
+  Future<void> recarregar() => _carregar();
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_aoRolar);
     _carregar();
   }
 
-  Future<void> _carregar() async {
+  @override
+  void dispose() {
+    _debounceBusca?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _aoRolar() {
+    if (!_scrollController.hasClients) return;
+    final posicao = _scrollController.position;
+    if (posicao.pixels < posicao.maxScrollExtent - 300) return;
+    if (!_temMais || _carregandoMais) return;
+    _carregar(mais: true);
+  }
+
+  void _buscarComEspera(String valor) {
+    setState(() => _filtroContexto = valor);
+    _debounceBusca?.cancel();
+    _debounceBusca = Timer(const Duration(milliseconds: 300), () {
+      _recarregarFiltros();
+    });
+  }
+
+  void _recarregarFiltros() {
+    _limite = _tamanhoPagina;
+    _carregar();
+  }
+
+  Future<void> _carregar({bool mais = false}) async {
+    final consulta = ++_consultaAtual;
+    if (mais) {
+      if (!mounted) return;
+      setState(() => _carregandoMais = true);
+      _limite += _tamanhoPagina;
+    }
     String? tipo;
     if (_filtroTipo != 'todos') tipo = _filtroTipo;
-    final registros = await DbService.instance.getHistorico(tipo: tipo);
-    // Filtro adicional por contexto (lado cliente, simples)
-    final filtrado = _filtroContexto.isEmpty
-        ? registros
-        : registros.where((r) {
-            final ctx = r.contexto ?? '';
-            return ctx.toLowerCase().contains(_filtroContexto.toLowerCase());
-          }).toList();
-    if (mounted)
-      setState(() {
-        _registros = filtrado;
-        _carregando = false;
-      });
+    final registros = await DbService.instance.getHistorico(
+      tipo: tipo,
+      contexto: _filtroContexto.isEmpty ? null : _filtroContexto,
+      limite: _limite,
+    );
+    if (!mounted || consulta != _consultaAtual) return;
+    setState(() {
+      _registros = registros;
+      _carregando = false;
+      _carregandoMais = false;
+      _temMais = registros.length >= _limite;
+    });
   }
 
   String _formatarData(DateTime data) {
@@ -47,84 +102,125 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
   IconData _iconeTipo(String tipo) {
     switch (tipo) {
       case 'injetora':
-        return Icons.factory;
+        return Icons.precision_manufacturing_rounded;
       case 'modelo':
-        return Icons.checkroom;
+        return Icons.checkroom_rounded;
       case 'calcado':
-        return Icons.numbers;
+        return Icons.straighten_rounded;
       case 'parametro':
-        return Icons.tune;
+        return Icons.tune_rounded;
+      case 'material':
+        return Icons.science_rounded;
       default:
-        return Icons.history;
+        return Icons.history_rounded;
     }
   }
 
-  Color _corTipo(String tipo) {
+  Color _corTipo(BuildContext context, String tipo) {
+    final cores = Theme.of(context).colorScheme;
     switch (tipo) {
       case 'injetora':
-        return const Color(0xFF1F6FEB);
+        return cores.primary;
       case 'modelo':
-        return const Color(0xFF2E7D32);
+        return cores.secondary;
       case 'calcado':
-        return const Color(0xFF9C27B0);
+        return cores.tertiary;
       case 'parametro':
-        return const Color(0xFFF57C00);
+        return cores.error;
+      case 'material':
+        return cores.tertiary;
       default:
-        return Colors.grey;
+        return cores.onSurfaceVariant;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Atividade recente',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Acompanhe as alterações feitas no aplicativo',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Chip(
+                avatar: const Icon(Icons.history_rounded, size: 17),
+                label: Text('${_registros.length}'),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
               DropdownButtonFormField<String>(
-                value: _filtroTipo,
+                initialValue: _filtroTipo,
                 items: const [
                   DropdownMenuItem(
-                      value: 'todos', child: Text('Todos os registros')),
+                    value: 'todos',
+                    child: Text('Todos os registros'),
+                  ),
                   DropdownMenuItem(value: 'injetora', child: Text('Injetoras')),
                   DropdownMenuItem(value: 'modelo', child: Text('Modelos')),
                   DropdownMenuItem(value: 'calcado', child: Text('Calçados')),
                   DropdownMenuItem(
-                      value: 'parametro', child: Text('Parâmetros')),
+                    value: 'parametro',
+                    child: Text('Parâmetros'),
+                  ),
+                  DropdownMenuItem(value: 'material', child: Text('Materiais')),
                 ],
                 onChanged: (valor) {
                   setState(() => _filtroTipo = valor!);
-                  _carregar();
+                  _recarregarFiltros();
                 },
                 decoration: InputDecoration(
                   labelText: 'Filtrar por tipo',
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
                   filled: true,
-                  fillColor:
-                      Theme.of(context).colorScheme.surfaceContainerHighest,
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
-                onChanged: (valor) {
-                  setState(() => _filtroContexto = valor);
-                  _carregar();
-                },
+                onChanged: _buscarComEspera,
                 decoration: InputDecoration(
                   hintText:
                       'Buscar por contexto (ex: "Injetora 03 · Modelo X · Calçado 38")',
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   filled: true,
-                  fillColor:
-                      Theme.of(context).colorScheme.surfaceContainerHighest,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  prefixIcon: const Icon(Icons.search),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  prefixIcon: const Icon(Icons.search_rounded),
                 ),
               ),
             ],
@@ -132,74 +228,87 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
         ),
         Expanded(
           child: _carregando
-              ? const Center(child: CircularProgressIndicator())
+              ? const EsqueletoLista()
               : _registros.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.history, size: 64, color: Colors.grey),
-                          SizedBox(height: 16),
-                          Text('Nenhum registro de alteração'),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _registros.length,
-                      itemBuilder: (context, index) {
-                        final reg = _registros[index];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  _corTipo(reg.tipo).withOpacity(0.1),
-                              child: Icon(_iconeTipo(reg.tipo),
-                                  color: _corTipo(reg.tipo)),
-                            ),
-                            title: Text(
-                              reg.nomeUsuario,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 4),
-                                Text('${reg.tabela} - ${reg.campo}',
-                                    style: const TextStyle(color: Colors.grey)),
-                                if (reg.contexto != null &&
-                                    reg.contexto!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      reg.contexto!,
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500),
-                                    ),
-                                  ),
-                                if (reg.valorAntigo != null ||
-                                    reg.valorNovo != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      'De: ${reg.valorAntigo ?? '-'} → Para: ${reg.valorNovo ?? '-'}',
-                                    ),
-                                  ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _formatarData(reg.dataHora),
-                                  style: const TextStyle(
-                                      fontSize: 12, color: Colors.grey),
-                                ),
-                              ],
-                            ),
+              ? EstadoVazio(
+                  icone: Icons.history_rounded,
+                  titulo: 'Nenhum registro de alteração',
+                  mensagem:
+                      'As alterações feitas no aplicativo aparecem aqui '
+                      'automaticamente.',
+                  rotuloAcao: 'Atualizar',
+                  iconeAcao: Icons.refresh_rounded,
+                  onAcao: _carregar,
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _registros.length,
+                  itemBuilder: (context, index) {
+                    final reg = _registros[index];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: _corTipo(
+                            context,
+                            reg.tipo,
+                          ).withValues(alpha: 0.12),
+                          child: Icon(
+                            _iconeTipo(reg.tipo),
+                            color: _corTipo(context, reg.tipo),
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                        title: Text(
+                          reg.nomeUsuario,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 4),
+                            Text(
+                              '${reg.tabela} - ${reg.campo}',
+                              style: TextStyle(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (reg.contexto != null &&
+                                reg.contexto!.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  reg.contexto!,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            if (reg.valorAntigo != null ||
+                                reg.valorNovo != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'De: ${reg.valorAntigo ?? '-'} → Para: ${reg.valorNovo ?? '-'}',
+                                ),
+                              ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _formatarData(reg.dataHora),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );

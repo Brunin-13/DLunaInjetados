@@ -1,14 +1,17 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+import '../services/sync_service.dart';
+import 'patch_notes_screen.dart';
 
 class ConfiguracoesScreen extends StatefulWidget {
   final bool modoEscuro;
-  final Future<void> Function(bool) onModoEscuroAlterado;
+  final Future<void> Function(bool)? onModoEscuroAlterado;
 
   const ConfiguracoesScreen({
     super.key,
     required this.modoEscuro,
-    required this.onModoEscuroAlterado,
+    this.onModoEscuroAlterado,
   });
 
   @override
@@ -18,6 +21,7 @@ class ConfiguracoesScreen extends StatefulWidget {
 class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
   late final Future<PackageInfo> _informacoesApp = PackageInfo.fromPlatform();
   bool _salvandoTema = false;
+  bool _limpandoExclusoes = false;
   late bool _modoEscuro = widget.modoEscuro;
 
   Future<void> _alterarTema(bool modoEscuro) async {
@@ -27,7 +31,9 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
       _modoEscuro = modoEscuro;
     });
     try {
-      await widget.onModoEscuroAlterado(modoEscuro);
+      if (widget.onModoEscuroAlterado != null) {
+        await widget.onModoEscuroAlterado!(modoEscuro);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _modoEscuro = temaAnterior);
@@ -37,6 +43,54 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
       }
     } finally {
       if (mounted) setState(() => _salvandoTema = false);
+    }
+  }
+
+  Future<void> _limparExclusoes() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Limpar registros excluídos'),
+        content: const Text(
+          'Isso apaga definitivamente do aparelho e da nuvem tudo o que já '
+          'foi excluído no app.\n\n'
+          'Sincronize os outros aparelhos antes de continuar. Se algum '
+          'estiver offline, ele pode continuar mostrando registros antigos.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Apagar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    setState(() => _limpandoExclusoes = true);
+    try {
+      final removidos = await SyncService.instance.limparExclusoesAgora();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removidos == 0
+                ? 'Nenhum registro excluído para apagar.'
+                : '$removidos registro(s) apagado(s) definitivamente.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível limpar agora: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _limpandoExclusoes = false);
     }
   }
 
@@ -53,7 +107,7 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                 children: [
                   Card(
                     child: SwitchListTile(
-                      secondary: const Icon(Icons.dark_mode),
+                      secondary: const Icon(Icons.dark_mode_rounded),
                       title: const Text('Modo escuro'),
                       subtitle: Text(
                         _salvandoTema
@@ -62,6 +116,41 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                       ),
                       value: _modoEscuro,
                       onChanged: _salvandoTema ? null : _alterarTema,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.new_releases_rounded),
+                      title: const Text('Notas de atualização'),
+                      subtitle: const Text('Veja o que mudou em cada versão'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const PatchNotesScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.delete_forever_rounded),
+                      title: const Text('Limpar registros excluídos'),
+                      subtitle: Text(
+                        _limpandoExclusoes
+                            ? 'Apagando...'
+                            : 'Remove de vez do aparelho e da nuvem',
+                      ),
+                      trailing: _limpandoExclusoes
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.chevron_right_rounded),
+                      onTap: _limpandoExclusoes ? null : _limparExclusoes,
                     ),
                   ),
                 ],
@@ -89,8 +178,8 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                   return Text(
                     'Versão ${info.version} (${info.buildNumber})',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   );
                 },
               ),

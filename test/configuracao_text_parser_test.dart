@@ -12,8 +12,9 @@ MODELO: Bota 42
 
     expect(resultado.nomeModelo, 'Bota 42');
     expect(
-      resultado.dosagens
-          .map((linha) => '${linha.numeracao}:${linha.dosagemGramas}'),
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
       ['34:165.0', '34 R1:168.5', '35:170.0'],
     );
   });
@@ -29,5 +30,106 @@ MODELO: Sandalia
     expect(resultado.dosagens.length, 1);
     expect(resultado.dosagens.single.numeracao, '36');
     expect(resultado.dosagens.single.dosagemGramas, 140);
+  });
+
+  test('reads flow and pressure to their own fields', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota 42
+FLUXO: 55,5 L/min
+PRESSÃO DE INJEÇÃO: 120 bar
+35 170g
+''');
+
+    expect(resultado.nomeModelo, 'Bota 42');
+    expect(resultado.fluxo, 55.5);
+    expect(resultado.pressao, 120);
+    expect(resultado.temConfiguracaoDeMaquina, isTrue);
+    expect(resultado.dosagens.single.numeracao, '35');
+    expect(resultado.dosagens.single.dosagemGramas, 170);
+  });
+
+  test('leaves flow and pressure empty when the sheet has no labels', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Sandalia
+36: 140 g
+''');
+
+    expect(resultado.fluxo, isNull);
+    expect(resultado.pressao, isNull);
+    expect(resultado.temConfiguracaoDeMaquina, isFalse);
+  });
+
+  test('reads a notebook page with a model code and machine parameters', () {
+    final resultado = analisarTextoConfiguracao('''
+3120
+Aquecimento
+Dica 55
+Zona 1: 115
+Zona 2: 115
+Dosagem: 160
+33 - 140
+34 - 145
+35 - 151
+36 - 160
+''');
+
+    expect(resultado.nomeModelo, '3120');
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['33:140.0', '34:145.0', '35:151.0', '36:160.0'],
+    );
+  });
+
+  test('accepts other separators used by handwritten notes', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 > 165
+35 ~ 170
+36 => 175
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['34:165.0', '35:170.0', '36:175.0'],
+    );
+  });
+
+  test('fixes common OCR letter/number confusions in dosages', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+34 - I40
+35 - 1O5
+S0 - 16O
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['34:140.0', '35:105.0', '50:160.0'],
+    );
+  });
+
+  test('pairs sizes and dosages when OCR splits the table columns', () {
+    final resultado = analisarTextoConfiguracao('''
+MODELO: Bota
+33
+140
+34
+145
+35
+151
+''');
+
+    expect(
+      resultado.dosagens.map(
+        (linha) => '${linha.numeracao}:${linha.dosagemGramas}',
+      ),
+      ['33:140.0', '34:145.0', '35:151.0'],
+    );
   });
 }

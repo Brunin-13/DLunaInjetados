@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/calcado.dart';
 import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
@@ -17,11 +17,7 @@ class CadastroRegistroMatrizScreen extends StatefulWidget {
 
 class _CadastroRegistroMatrizScreenState
     extends State<CadastroRegistroMatrizScreen> {
-  static const _classificacoes = [
-    'Aprovada',
-    'Precisa de ajuste',
-    'Refugo',
-  ];
+  static const _classificacoes = ['Aprovada', 'Precisa de ajuste', 'Refugo'];
 
   final _descricaoController = TextEditingController();
   List<Injetora> _injetoras = [];
@@ -50,8 +46,9 @@ class _CadastroRegistroMatrizScreenState
     try {
       final injetoras = await DbService.instance.getInjetoras();
       final idInicial = widget.injetoraInicial?.id;
-      final selecionada =
-          injetoras.any((item) => item.id == idInicial) ? idInicial : null;
+      final selecionada = injetoras.any((item) => item.id == idInicial)
+          ? idInicial
+          : null;
       if (mounted) {
         setState(() {
           _injetoras = injetoras;
@@ -72,8 +69,8 @@ class _CadastroRegistroMatrizScreenState
 
   Future<void> _carregarModelos(String injetoraId) async {
     try {
-      final modeloIds =
-          await DbService.instance.getModeloIdsVinculadosAInjetora(injetoraId);
+      final modeloIds = await DbService.instance
+          .getModeloIdsVinculadosAInjetora(injetoraId);
       if (modeloIds.isEmpty) {
         if (mounted) setState(() => _modelos = []);
         return;
@@ -96,9 +93,9 @@ class _CadastroRegistroMatrizScreenState
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao carregar modelos: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erro ao carregar modelos: $e')));
       }
     }
   }
@@ -161,9 +158,7 @@ class _CadastroRegistroMatrizScreenState
   @override
   Widget build(BuildContext context) {
     if (_carregando) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
@@ -178,8 +173,12 @@ class _CadastroRegistroMatrizScreenState
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
+                // A chave força o campo a ser recriado quando o valor muda:
+                // sem ela, trocar de máquina mantinha na tela um modelo ou
+                // numeração que já não existe na lista.
                 DropdownButtonFormField<String>(
-                  value: _injetoraId,
+                  key: ValueKey('matriz_injetora_$_injetoraId'),
+                  initialValue: _injetoraId,
                   decoration: const InputDecoration(
                     labelText: 'Máquina',
                     border: OutlineInputBorder(),
@@ -207,7 +206,8 @@ class _CadastroRegistroMatrizScreenState
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: _modeloId,
+                  key: ValueKey('matriz_modelo_$_modeloId'),
+                  initialValue: _modeloId,
                   decoration: const InputDecoration(
                     labelText: 'Modelo',
                     border: OutlineInputBorder(),
@@ -243,7 +243,8 @@ class _CadastroRegistroMatrizScreenState
                   ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: _calcadoId,
+                  key: ValueKey('matriz_calcado_$_calcadoId'),
+                  initialValue: _calcadoId,
                   decoration: const InputDecoration(
                     labelText: 'Numeração',
                     border: OutlineInputBorder(),
@@ -262,9 +263,11 @@ class _CadastroRegistroMatrizScreenState
                       : (id) => setState(() => _calcadoId = id),
                 ),
                 const SizedBox(height: 24),
-                const Text(
+                Text(
                   'Classificação',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(

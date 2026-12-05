@@ -1,14 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../config/paleta.dart';
 import '../services/db_service.dart';
 import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
 import '../models/calcado.dart';
+import '../models/matriz.dart';
 import '../models/parametro.dart';
 import '../config/unidades.dart';
 import '../services/sync_service.dart';
 import '../widgets/numeracao_badge.dart';
+import '../widgets/esqueleto.dart';
 import 'editar_parametro_screen.dart';
 import 'cadastro_calcado_screen.dart';
+import 'cadastro_matriz_screen.dart';
+import 'cadastro_modelo_screen.dart';
 
 class CalcadosDoModeloScreen extends StatefulWidget {
   final Injetora? injetora;
@@ -24,27 +29,80 @@ class CalcadosDoModeloScreen extends StatefulWidget {
   State<CalcadosDoModeloScreen> createState() => _CalcadosDoModeloScreenState();
 }
 
-class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen> {
+class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
+    with SingleTickerProviderStateMixin {
   List<Calcado> _calcados = [];
+  List<Matriz> _matrizes = [];
+  late ModeloSapato _modelo = widget.modelo;
   bool _carregando = true;
+  TabController? _tabController;
+  int _abaAtual = 0;
+
+  bool get _mostrarAbas => widget.injetora == null;
 
   @override
   void initState() {
     super.initState();
+    if (_mostrarAbas) {
+      _tabController = TabController(length: 2, vsync: this);
+      _tabController!.addListener(_aoMudarAba);
+    }
     _carregar();
+    SyncService.revisaoDados.addListener(_aoReceberAlteracoes);
+  }
+
+  void _aoReceberAlteracoes() {
+    if (mounted) _carregar();
+  }
+
+  @override
+  void dispose() {
+    SyncService.revisaoDados.removeListener(_aoReceberAlteracoes);
+    _tabController?.removeListener(_aoMudarAba);
+    _tabController?.dispose();
+    super.dispose();
+  }
+
+  void _aoMudarAba() {
+    final controller = _tabController;
+    if (controller == null || controller.index == _abaAtual) return;
+    if (mounted) setState(() => _abaAtual = controller.index);
   }
 
   Future<void> _carregar() async {
     try {
-      final calcados =
-          await DbService.instance.getCalcadosPorModelo(widget.modelo.id!);
-      if (mounted)
+      final calcados = await DbService.instance.getCalcadosPorModelo(
+        widget.modelo.id!,
+      );
+      final matrizes = _mostrarAbas
+          ? await DbService.instance.getMatrizesPorModelo(widget.modelo.id!)
+          : <Matriz>[];
+      final modeloAtual = await DbService.instance.getModeloPorId(
+        widget.modelo.id!,
+      );
+      if (mounted) {
         setState(() {
           _calcados = calcados;
+          _matrizes = matrizes;
+          if (modeloAtual != null) _modelo = modeloAtual;
           _carregando = false;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _carregando = false);
+    }
+  }
+
+  Future<void> _editarModelo() async {
+    final salvo = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => CadastroModeloScreen(modelo: _modelo)),
+    );
+    if (salvo == true && mounted) {
+      final atualizado = await DbService.instance.getModeloPorId(_modelo.id!);
+      if (atualizado != null && mounted) {
+        setState(() => _modelo = atualizado);
+      }
     }
   }
 
@@ -108,13 +166,140 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen> {
     }
   }
 
+  Future<void> _excluirCalcado(Calcado calcado) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir numeração'),
+        content: Text(
+          'Deseja excluir a numeração ${calcado.numeracao} do modelo '
+          '"${_modelo.nome}"? As configurações vinculadas a esta '
+          'numeração também serão removidas.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    try {
+      await DbService.instance.excluirCalcado(calcado.id!);
+      await DbService.instance.adicionarHistorico(
+        tipo: 'calcado',
+        tabela: 'calcados',
+        registroId: calcado.id!,
+        campo: 'exclusao',
+        valorAntigo: calcado.numeracao,
+        contexto: '${_modelo.nome} · Calçado ${calcado.numeracao}',
+        nomeUsuario: await DbService.instance.getNomeUsuario() ?? '',
+      );
+      await _carregar();
+      await _sincronizarEmBackground();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Numeração ${calcado.numeracao} excluída.')),
+        );
+      }
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível excluir a numeração: $erro')),
+      );
+    }
+  }
+
+  Future<void> _adicionarMatriz() async {
+    final salvo = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CadastroMatrizScreen(modeloId: widget.modelo.id!),
+      ),
+    );
+    if (salvo == true && mounted) {
+      await _carregar();
+      _sincronizarEmBackground();
+    }
+  }
+
+  Future<void> _editarMatriz(Matriz matriz) async {
+    final salvo = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            CadastroMatrizScreen(modeloId: widget.modelo.id!, matriz: matriz),
+      ),
+    );
+    if (salvo == true && mounted) {
+      await _carregar();
+      _sincronizarEmBackground();
+    }
+  }
+
+  Future<void> _excluirMatriz(Matriz matriz) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir matriz'),
+        content: Text(
+          'Deseja excluir a matriz "${matriz.nome}" do modelo '
+          '"${_modelo.nome}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+    if (matriz.id == null) return;
+
+    try {
+      await DbService.instance.excluirMatriz(matriz.id!);
+      await _carregar();
+      await _sincronizarEmBackground();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Matriz "${matriz.nome}" excluída.')),
+        );
+      }
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível excluir a matriz: $erro')),
+      );
+    }
+  }
+
   Future<void> _sincronizarEmBackground() async {
     try {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome == null || nome.isEmpty) return;
 
-      final resultado =
-          await SyncService.instance.sincronizar(nomeUsuario: nome);
+      final resultado = await SyncService.instance.sincronizar(
+        nomeUsuario: nome,
+      );
       if (mounted && resultado['sucesso'] != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -129,9 +314,7 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Dados salvos no aparelho; erro ao sincronizar: $e',
-            ),
+            content: Text('Dados salvos no aparelho; erro ao sincronizar: $e'),
           ),
         );
       }
@@ -143,38 +326,139 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen> {
     return v == v.toInt() ? v.toInt().toString() : v.toStringAsFixed(2);
   }
 
+  String _formatarBico(double valor) {
+    return valor == valor.truncateToDouble()
+        ? valor.toInt().toString()
+        : valor.toString();
+  }
+
+  /// Forma padrão dos cards: cantos arredondados e borda suave.
+  RoundedRectangleBorder _formaCard(ColorScheme cores) {
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: cores.outlineVariant),
+    );
+  }
+
+  /// Pílula colorida para um valor (dosagem, fluxo, pressão, ciclo).
+  /// Quando o valor está pendente, a pílula fica laranja.
+  Widget _pilulaValor(
+    IconData icone,
+    Color cor,
+    String texto, {
+    bool pendente = false,
+  }) {
+    final corBase = pendente ? Paleta.pendente : cor;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: corBase.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 14, color: corBase),
+          const SizedBox(width: 6),
+          Text(
+            texto,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: corBase,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Selo de status do calçado: Completo (verde) ou Incompleto (laranja).
+  Widget _seloStatus(bool completo) {
+    final cor = Paleta.corStatus(completo);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        completo ? 'Completo' : 'Incompleto',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: cor,
+        ),
+      ),
+    );
+  }
+
   Widget _itemCalcado(Calcado calcado) {
+    final cores = Theme.of(context).colorScheme;
     final injetora = widget.injetora;
+
     if (injetora == null) {
       return Card(
         margin: const EdgeInsets.only(bottom: 12),
-        child: ListTile(
-          leading: NumeracaoBadge(
-            numeracao: calcado.numeracao,
-            cor: Theme.of(context).colorScheme.primary,
-          ),
-          title: Text(
-            'Numeração ${calcado.numeracao}',
-            style: const TextStyle(fontSize: 17),
-          ),
-          subtitle: Column(
+        elevation: 0,
+        color: cores.surfaceContainerLow,
+        shape: _formaCard(cores),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                calcado.pesoGramas == null
-                    ? 'Peso do calçado: não informado'
-                    : 'Peso do calçado: ${_formatar(calcado.pesoGramas)} g',
+              NumeracaoBadge(numeracao: calcado.numeracao, cor: cores.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Numeração ${calcado.numeracao}',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      calcado.pesoGramas == null
+                          ? 'Peso do calçado: não informado'
+                          : 'Peso do calçado: ${_formatar(calcado.pesoGramas)} g',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: cores.onSurfaceVariant,
+                      ),
+                    ),
+                    if (calcado.observacoes?.isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          calcado.observacoes!,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontStyle: FontStyle.italic,
+                                color: cores.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-              if (calcado.observacoes?.isNotEmpty == true)
-                Text(calcado.observacoes!),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Editar peso do calçado',
+                    icon: const Icon(Icons.scale_outlined),
+                    onPressed: () => _editarPeso(calcado),
+                  ),
+                  IconButton(
+                    tooltip: 'Excluir numeração',
+                    icon: Icon(Icons.delete_outline, color: cores.error),
+                    onPressed: () => _excluirCalcado(calcado),
+                  ),
+                ],
+              ),
             ],
           ),
-          trailing: IconButton(
-            tooltip: 'Editar peso do calçado',
-            icon: const Icon(Icons.scale),
-            onPressed: () => _editarPeso(calcado),
-          ),
-          onTap: () => _editarPeso(calcado),
         ),
       );
     }
@@ -191,127 +475,275 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen> {
         final temFluxo = fluxo != null && fluxo > 0;
         final temPressao = pressao != null && pressao > 0;
         final completo = temDosagem && temFluxo && temPressao;
-        final corStatus = completo ? Colors.green : Colors.orange;
+
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: ListTile(
-            leading: NumeracaoBadge(
-              numeracao: calcado.numeracao,
-              cor: corStatus,
-            ),
-            title: Text(
-              'Calçado ${calcado.numeracao}',
-              style: const TextStyle(fontSize: 17),
-            ),
-            subtitle: Column(
+          elevation: 0,
+          color: cores.surfaceContainerLow,
+          shape: _formaCard(cores),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 4),
-                Text(
-                  calcado.pesoGramas == null
-                      ? 'Peso do calçado: não informado'
-                      : 'Peso do calçado: ${_formatar(calcado.pesoGramas)} g',
-                  style: Theme.of(context).textTheme.bodySmall,
+                NumeracaoBadge(
+                  numeracao: calcado.numeracao,
+                  cor: Paleta.corStatus(completo),
                 ),
-                Row(
-                  children: [
-                    const Icon(Icons.fitness_center,
-                        size: 16, color: Color(0xFFF57C00)),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Dosagem: ${_formatar(dosagem)} ${Unidades.dosagem}',
-                      style: TextStyle(
-                          color: temDosagem
-                              ? Colors.grey
-                              : Colors.orange.shade700),
-                    ),
-                    const SizedBox(width: 16),
-                    const Icon(Icons.water_drop,
-                        size: 16, color: Color(0xFF2E7D32)),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Fluxo: ${_formatar(fluxo)} ${Unidades.fluxo}',
-                      style: TextStyle(
-                          color:
-                              temFluxo ? Colors.grey : Colors.green.shade700),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Icon(Icons.speed, size: 16, color: Color(0xFF1F6FEB)),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Pressão: ${_formatar(pressao)} ${Unidades.pressao}',
-                      style: TextStyle(
-                          color:
-                              temPressao ? Colors.grey : Colors.blue.shade700),
-                    ),
-                    if (par?.tempoCicloSegundos != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 16),
-                        child: Text(
-                          '| ${par?.tempoCicloSegundos}s',
-                          style: const TextStyle(color: Colors.grey),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Calçado ${calcado.numeracao}',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          _seloStatus(completo),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        calcado.pesoGramas == null
+                            ? 'Peso do calçado: não informado'
+                            : 'Peso do calçado: ${_formatar(calcado.pesoGramas)} g',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cores.onSurfaceVariant,
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _pilulaValor(
+                            Icons.fitness_center,
+                            Paleta.dosagem,
+                            'Dosagem: ${_formatar(dosagem)} ${Unidades.dosagem}',
+                            pendente: !temDosagem,
+                          ),
+                          _pilulaValor(
+                            Icons.water_drop,
+                            Paleta.fluxo,
+                            'Fluxo: ${_formatar(fluxo)} ${Unidades.fluxo}',
+                            pendente: !temFluxo,
+                          ),
+                          _pilulaValor(
+                            Icons.speed,
+                            Paleta.pressao,
+                            'Pressão: ${_formatar(pressao)} ${Unidades.pressao}',
+                            pendente: !temPressao,
+                          ),
+                          if (par?.tempoCicloSegundos != null)
+                            _pilulaValor(
+                              Icons.timer_outlined,
+                              cores.onSurfaceVariant,
+                              '${par?.tempoCicloSegundos}s',
+                            ),
+                        ],
+                      ),
+                      if (observacao != null && observacao.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            observacao,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  fontStyle: FontStyle.italic,
+                                  color: cores.onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Editar parâmetros',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _editarParametro(calcado),
+                    ),
+                    IconButton(
+                      tooltip: 'Excluir numeração',
+                      icon: Icon(Icons.delete_outline, color: cores.error),
+                      onPressed: () => _excluirCalcado(calcado),
+                    ),
                   ],
                 ),
-                if (observacao != null && observacao.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(observacao),
-                  ),
               ],
             ),
-            trailing: IconButton(
-              icon: const Icon(Icons.edit, color: Color(0xFF1F6FEB)),
-              onPressed: () => _editarParametro(calcado),
-            ),
-            onTap: () => _editarParametro(calcado),
           ),
         );
       },
     );
   }
 
+  Widget _itemMatriz(Matriz matriz) {
+    final cores = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      color: cores.surfaceContainerLow,
+      shape: _formaCard(cores),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 22,
+              backgroundColor: cores.tertiaryContainer,
+              foregroundColor: cores.onTertiaryContainer,
+              child: const Icon(Icons.grid_view),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    matriz.nome,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _pilulaValor(
+                    Icons.circle_outlined,
+                    cores.tertiary,
+                    'Bico: ${_formatarBico(matriz.bicoMm)} mm',
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Editar matriz',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _editarMatriz(matriz),
+                ),
+                IconButton(
+                  tooltip: 'Excluir matriz',
+                  icon: Icon(Icons.delete_outline, color: cores.error),
+                  onPressed: () => _excluirMatriz(matriz),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _listaCalcados() {
+    final cores = Theme.of(context).colorScheme;
+    if (_calcados.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.checkroom, size: 64, color: cores.onSurfaceVariant),
+            const SizedBox(height: 16),
+            Text(
+              'Nenhum calçado cadastrado para este modelo',
+              style: TextStyle(color: cores.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+      itemCount: _calcados.length,
+      itemBuilder: (context, index) {
+        return _itemCalcado(_calcados[index]);
+      },
+    );
+  }
+
+  Widget _listaMatrizes() {
+    final cores = Theme.of(context).colorScheme;
+    if (_matrizes.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.grid_view, size: 64, color: cores.onSurfaceVariant),
+            const SizedBox(height: 16),
+            const Text('Nenhuma matriz cadastrada para este modelo'),
+            const SizedBox(height: 4),
+            Text(
+              'Toque em "Adicionar matriz" para criar',
+              style: TextStyle(color: cores.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+      itemCount: _matrizes.length,
+      itemBuilder: (context, index) => _itemMatriz(_matrizes[index]),
+    );
+  }
+
+  Widget _fabMatriz() {
+    return FloatingActionButton.extended(
+      onPressed: _adicionarMatriz,
+      icon: const Icon(Icons.add),
+      label: const Text('Adicionar matriz'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
+      return const EsqueletoLista();
     }
+
+    final mostrarAbas = _mostrarAbas;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          '${widget.modelo.nome} - '
-          '${widget.injetora == null ? 'Numerações' : 'Calçados'}',
-        ),
-      ),
-      body: _calcados.isEmpty
-          ? const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.checkroom, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text('Nenhum calçado cadastrado para este modelo'),
+        title: Text(mostrarAbas ? _modelo.nome : '${_modelo.nome} - Calçados'),
+        actions: [
+          IconButton(
+            tooltip: 'Editar modelo',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: _editarModelo,
+          ),
+          IconButton(
+            tooltip: 'Adicionar numeração',
+            icon: const Icon(Icons.add),
+            onPressed: _adicionarCalcado,
+          ),
+        ],
+        bottom: mostrarAbas
+            ? TabBar(
+                controller: _tabController,
+                tabs: const [
+                  Tab(text: 'Numerações'),
+                  Tab(text: 'Matriz'),
                 ],
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _calcados.length,
-              itemBuilder: (context, index) {
-                return _itemCalcado(_calcados[index]);
-              },
-            ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _adicionarCalcado,
-        icon: const Icon(Icons.add),
-        label: const Text('Adicionar numeração'),
+              )
+            : null,
       ),
+      body: mostrarAbas
+          ? TabBarView(
+              controller: _tabController,
+              children: [_listaCalcados(), _listaMatrizes()],
+            )
+          : _listaCalcados(),
+      // O FAB de matriz continua só na aba Matriz.
+      floatingActionButton: mostrarAbas && _abaAtual == 1 ? _fabMatriz() : null,
     );
   }
 }

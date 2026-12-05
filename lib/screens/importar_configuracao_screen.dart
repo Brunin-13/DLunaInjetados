@@ -1,13 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../config/unidades.dart';
 import '../models/dosagem_importada.dart';
 import '../models/injetora.dart';
 import '../services/configuracao_text_parser.dart';
 import '../services/db_service.dart';
-import '../services/leitor_ocr.dart';
+import '../services/importar_configuracao_imagem.dart';
 import '../services/sync_service.dart';
+import '../widgets/seletor_opcao.dart';
 
 class ImportarConfiguracaoScreen extends StatefulWidget {
   const ImportarConfiguracaoScreen({super.key});
@@ -21,12 +23,14 @@ class _ImportarConfiguracaoScreenState
     extends State<ImportarConfiguracaoScreen> {
   final _imagePicker = ImagePicker();
   final _nomeModeloController = TextEditingController();
+  final _fluxoController = TextEditingController();
+  final _pressaoController = TextEditingController();
+  final _textoController = TextEditingController();
   final _linhas = <_LinhaDosagemEditavel>[];
 
   List<Injetora> _injetoras = [];
   String? _injetoraId;
   Uint8List? _imagemBytes;
-  String _textoReconhecido = '';
   String? _erroInjetoras;
   bool _carregandoInjetoras = true;
   bool _reconhecendo = false;
@@ -70,30 +74,56 @@ class _ImportarConfiguracaoScreenState
       setState(() {
         _imagemBytes = bytes;
         _reconhecendo = true;
-        _textoReconhecido = '';
+        _textoController.text = '';
       });
 
-      final texto = await reconhecerTextoDaImagem(imagem.path);
-      final leitura = analisarTextoConfiguracao(texto);
+      final leitura = await lerConfiguracaoDaImagem(imagem.path);
       if (!mounted) return;
       setState(() {
-        _textoReconhecido = texto;
-        if (leitura.nomeModelo != null) {
-          _nomeModeloController.text = leitura.nomeModelo!;
-        }
-        _substituirLinhas(leitura.dosagens);
+        _imagemBytes = leitura.imagemCorrigida;
+        _aplicarLeitura(leitura.configuracao);
         _reconhecendo = false;
       });
 
-      if (texto.trim().isEmpty) {
+      if (leitura.configuracao.dosagens.isEmpty) {
         _mostrarMensagem(
-          'Não encontrei texto. Tente uma foto mais nítida e bem iluminada.',
+          'Não encontrei numerações/dosagens. Corrija o texto reconhecido '
+          'e toque em Reanalisar, ou preencha manualmente.',
         );
       }
-    } on Exception catch (erro) {
+    } catch (erro) {
       if (!mounted) return;
       setState(() => _reconhecendo = false);
       _mostrarMensagem('Não foi possível ler a imagem: $erro');
+    }
+  }
+
+  void _aplicarLeitura(ConfiguracaoLida leitura) {
+    _textoController.text = leitura.textoReconhecido;
+    if (leitura.nomeModelo != null) {
+      _nomeModeloController.text = leitura.nomeModelo!;
+    }
+    if (leitura.fluxo != null) {
+      _fluxoController.text = _formatarDosagem(leitura.fluxo!);
+    }
+    if (leitura.pressao != null) {
+      _pressaoController.text = _formatarDosagem(leitura.pressao!);
+    }
+    _substituirLinhas(leitura.dosagens);
+  }
+
+  void _reanalisarTexto() {
+    final leitura = analisarTextoConfiguracao(_textoController.text);
+    setState(() => _aplicarLeitura(leitura));
+    if (leitura.dosagens.isEmpty) {
+      _mostrarMensagem(
+        'Ainda não encontrei numerações/dosagens nesse texto. '
+        'Use uma linha por numeração, como "34 - 165".',
+      );
+    } else {
+      _mostrarMensagem(
+        '${leitura.dosagens.length} numeração(ões) encontrada(s).',
+      );
     }
   }
 
@@ -147,6 +177,26 @@ class _ImportarConfiguracaoScreenState
       return;
     }
 
+    double? lerPositivo(TextEditingController controller, String rotulo) {
+      final texto = controller.text.trim().replaceAll(',', '.');
+      if (texto.isEmpty) return null;
+      final valor = double.tryParse(texto);
+      if (valor == null || !valor.isFinite || valor <= 0) {
+        throw FormatException('Informe um valor de $rotulo maior que zero.');
+      }
+      return valor;
+    }
+
+    double? fluxo;
+    double? pressao;
+    try {
+      fluxo = lerPositivo(_fluxoController, 'fluxo');
+      pressao = lerPositivo(_pressaoController, 'pressão');
+    } on FormatException catch (erro) {
+      _mostrarMensagem(erro.message);
+      return;
+    }
+
     final dosagens = <DosagemImportada>[];
     for (var index = 0; index < _linhas.length; index++) {
       final numeracao = _linhas[index].numeracao.text.trim();
@@ -178,8 +228,9 @@ class _ImportarConfiguracaoScreenState
       builder: (context) => AlertDialog(
         title: const Text('Confirmar importação'),
         content: const Text(
-          'O modelo será criado se ainda não existir. Numerações e dosagens '
-          'serão adicionadas somente quando estiverem faltando; valores já '
+          'O modelo será criado se ainda não existir. Se já existir, ele será '
+          'reaproveitado. Numerações, dosagens, fluxo e pressão serão '
+          'adicionados somente quando estiverem faltando; valores já '
           'cadastrados para esta injetora não serão alterados.',
         ),
         actions: [
@@ -204,16 +255,25 @@ class _ImportarConfiguracaoScreenState
         injetoraId: injetoraId,
         dosagens: dosagens,
         nomeUsuario: nomeUsuario,
+        fluxo: fluxo,
+        pressao: pressao,
       );
       final sincronizacao = await SyncService.instance.sincronizar(
         nomeUsuario: nomeUsuario,
       );
 
       if (!mounted) return;
-      final resumo =
-          '${resultado.numeracoesCriadas} numeração(ões) e '
-          '${resultado.dosagensCriadas} dosagem(ns) adicionada(s). '
-          '${resultado.dosagensExistentes} dosagem(ns) existente(s) preservada(s).';
+      final partes = <String>[
+        resultado.modeloCriado
+            ? 'Modelo criado.'
+            : 'Modelo existente reaproveitado.',
+        '${resultado.numeracoesCriadas} numeração(ões) e '
+            '${resultado.dosagensCriadas} dosagem(ns) adicionada(s).',
+        '${resultado.dosagensExistentes} dosagem(ns) existente(s) preservada(s).',
+      ];
+      if (resultado.fluxoAplicado) partes.add('Fluxo adicionado.');
+      if (resultado.pressaoAplicada) partes.add('Pressão adicionada.');
+      final resumo = partes.join(' ');
       final statusSync = sincronizacao['sucesso'] == true
           ? ' Sincronizado com a nuvem.'
           : ' Salvo no celular; sincronização pendente.';
@@ -231,6 +291,9 @@ class _ImportarConfiguracaoScreenState
   @override
   void dispose() {
     _nomeModeloController.dispose();
+    _fluxoController.dispose();
+    _pressaoController.dispose();
+    _textoController.dispose();
     for (final linha in _linhas) {
       linha.dispose();
     }
@@ -287,7 +350,13 @@ class _ImportarConfiguracaoScreenState
             if (_reconhecendo) ...[
               const SizedBox(height: 16),
               const Center(child: CircularProgressIndicator()),
-              const Center(child: Text('Lendo texto no aparelho...')),
+              const Center(
+                child: Text(
+                  'Lendo texto no aparelho...\n'
+                  'Testando as quatro orientações da foto.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             ],
             const SizedBox(height: 20),
             TextField(
@@ -297,6 +366,44 @@ class _ImportarConfiguracaoScreenState
                 labelText: 'Nome do modelo',
                 border: OutlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _fluxoController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: 'Fluxo (${Unidades.fluxo})',
+                      hintText: 'Opcional',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _pressaoController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: 'Pressão (${Unidades.pressao})',
+                      hintText: 'Opcional',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             if (_carregandoInjetoras)
@@ -309,24 +416,23 @@ class _ImportarConfiguracaoScreenState
             else if (_injetoras.isEmpty)
               const Text('Cadastre uma injetora antes de importar.')
             else
-              DropdownButtonFormField<String>(
-                initialValue: _injetoraId,
-                decoration: const InputDecoration(
-                  labelText: 'Injetora',
-                  border: OutlineInputBorder(),
-                ),
-                items: _injetoras
+              SeletorOpcao<String>(
+                rotulo: 'Injetora',
+                valor: _injetoraId ?? '',
+                icone: Icons.precision_manufacturing_outlined,
+                tituloLista: 'Escolha a injetora',
+                habilitado: !_salvando,
+                opcoes: _injetoras
                     .where((injetora) => injetora.id != null)
                     .map(
-                      (injetora) => DropdownMenuItem(
-                        value: injetora.id!,
-                        child: Text(injetora.nome),
+                      (injetora) => OpcaoSeletor(
+                        valor: injetora.id!,
+                        texto: injetora.nome,
+                        icone: Icons.precision_manufacturing_outlined,
                       ),
                     )
                     .toList(),
-                onChanged: _salvando
-                    ? null
-                    : (valor) => setState(() => _injetoraId = valor),
+                onChanged: (valor) => setState(() => _injetoraId = valor),
               ),
             const SizedBox(height: 20),
             Row(
@@ -385,17 +491,36 @@ class _ImportarConfiguracaoScreenState
                   ],
                 ),
               ),
-            if (_textoReconhecido.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: const Text('Texto reconhecido (revisar)'),
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SelectableText(_textoReconhecido),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Texto reconhecido (revisar)',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ],
+                ),
+                TextButton.icon(
+                  onPressed: _reconhecendo || _salvando
+                      ? null
+                      : _reanalisarTexto,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Reanalisar'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _textoController,
+              minLines: 3,
+              maxLines: 10,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(
+                hintText:
+                    'O texto da foto aparece aqui. Você pode corrigir ou '
+                    'colar o conteúdo do caderno e tocar em Reanalisar.',
+                border: OutlineInputBorder(),
               ),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed:

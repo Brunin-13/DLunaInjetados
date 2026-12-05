@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../config/paleta.dart';
 import '../services/db_service.dart';
 import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
@@ -41,12 +42,14 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
     super.initState();
     if (widget.parametroExistente != null) {
       final p = widget.parametroExistente!;
-      if (p.dosagemGramas != null)
+      if (p.dosagemGramas != null) {
         _dosagemController.text = p.dosagemGramas!.toString();
+      }
       if (p.fluxo != null) _fluxoController.text = p.fluxo!.toString();
       if (p.pressao != null) _pressaoController.text = p.pressao!.toString();
-      if (p.tempoCicloSegundos != null)
+      if (p.tempoCicloSegundos != null) {
         _tempoController.text = p.tempoCicloSegundos.toString();
+      }
       if (p.observacao != null) _obsController.text = p.observacao!;
     }
   }
@@ -118,8 +121,8 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
         tempoCicloSegundos: tempo,
         observacao: widget.categoria == null
             ? (_obsController.text.trim().isEmpty
-                ? null
-                : _obsController.text.trim())
+                  ? null
+                  : _obsController.text.trim())
             : widget.parametroExistente?.observacao,
         criadoEm: widget.parametroExistente?.criadoEm,
         atualizadoEm: DateTime.now(),
@@ -170,9 +173,9 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _salvando = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao salvar: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erro ao salvar: $e')));
       }
     }
   }
@@ -197,21 +200,21 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
           'Dosagem (${Unidades.dosagem})',
           _dosagemController,
           icon: Icons.fitness_center,
-          cor: const Color(0xFFF57C00),
+          cor: Paleta.dosagem,
         );
       case 'fluxo':
         return _campoNumerico(
           'Fluxo (${Unidades.fluxo})',
           _fluxoController,
           icon: Icons.water_drop,
-          cor: const Color(0xFF2E7D32),
+          cor: Paleta.fluxo,
         );
       case 'pressao':
         return _campoNumerico(
           'Pressão (${Unidades.pressao})',
           _pressaoController,
           icon: Icons.speed,
-          cor: const Color(0xFF1F6FEB),
+          cor: Paleta.pressao,
         );
       default:
         return const SizedBox.shrink();
@@ -223,7 +226,7 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          '${widget.categoria == null ? 'Valores' : widget.categoria} - '
+          '${widget.categoria ?? 'Valores'} - '
           '${widget.calcado.numeracao}',
         ),
       ),
@@ -236,7 +239,9 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
             const SizedBox(height: 16),
             Text(
               '${widget.injetora.nome} · ${widget.modelo.nome} · Calçado ${widget.calcado.numeracao}',
-              style: const TextStyle(fontSize: 16, color: Colors.grey),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
@@ -245,21 +250,21 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
                 'Dosagem (${Unidades.dosagem})',
                 _dosagemController,
                 icon: Icons.fitness_center,
-                cor: const Color(0xFFF57C00),
+                cor: Paleta.dosagem,
               ),
               const SizedBox(height: 16),
               _campoNumerico(
                 'Fluxo (${Unidades.fluxo})',
                 _fluxoController,
                 icon: Icons.water_drop,
-                cor: const Color(0xFF2E7D32),
+                cor: Paleta.fluxo,
               ),
               const SizedBox(height: 16),
               _campoNumerico(
                 'Pressão (${Unidades.pressao})',
                 _pressaoController,
                 icon: Icons.speed,
-                cor: const Color(0xFF1F6FEB),
+                cor: Paleta.pressao,
               ),
               const SizedBox(height: 16),
             ] else ...[
@@ -271,24 +276,28 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
                 'Tempo de ciclo (s, opcional)',
                 _tempoController,
                 icon: Icons.timer,
-                cor: Colors.grey,
+                cor: Paleta.tempoCiclo,
                 inteiro: true,
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: _obsController,
-                style: const TextStyle(fontSize: 18),
+                style: Theme.of(context).textTheme.titleLarge,
                 maxLines: 3,
                 decoration: InputDecoration(
                   labelText: 'Observações (opcional)',
                   hintText: 'Observações sobre este parâmetro',
                   border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 18,
+                  ),
                   filled: true,
-                  fillColor:
-                      Theme.of(context).colorScheme.surfaceContainerHighest,
+                  fillColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest,
                 ),
               ),
             ],
@@ -308,20 +317,27 @@ class _EditarParametroScreenState extends State<EditarParametroScreen> {
     );
   }
 
-  Widget _campoNumerico(String label, TextEditingController controller,
-      {required IconData icon, required Color cor, bool inteiro = false}) {
+  Widget _campoNumerico(
+    String label,
+    TextEditingController controller, {
+    required IconData icon,
+    required Color cor,
+    bool inteiro = false,
+  }) {
     return TextField(
       controller: controller,
       keyboardType: inteiro
           ? const TextInputType.numberWithOptions(decimal: false)
           : const TextInputType.numberWithOptions(decimal: true),
-      style: const TextStyle(fontSize: 18),
+      style: Theme.of(context).textTheme.titleLarge,
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon, color: cor),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 20,
+          vertical: 18,
+        ),
         filled: true,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
       ),

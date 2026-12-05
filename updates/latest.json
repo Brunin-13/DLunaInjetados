@@ -1,10 +1,8 @@
 {
-  "version": "1.3.2",
-  "build_number": 16,
+  "version": "1.9.0",
+  "build_number": 25,
   "apk_paths": {
-    "armeabi-v7a": "app-armeabi-v7a-release.apk",
-    "arm64-v8a": "app-arm64-v8a-release.apk",
-    "x86_64": "app-x86_64-release.apk"
+    "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Interface renovada e atualizacao automatica pelo GitHub."
+  "release_notes": "Cada voto agora é identificado pela conta (id do Supabase) e os totais são recalculados no aparelho e no servidor, corrigindo contagens antigas. A tela avisa e permite definir o nome quando ele está vazio. Datas e diálogos internos em português do Brasil, permissões de câmera/fotos no iOS e leitores de tela descrevendo votos e gráficos. Release assinado com chave própria e publicação automática pelo GitHub Actions."
 }

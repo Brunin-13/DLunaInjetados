@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
 import '../models/calcado.dart';
+import '../utils/haptics.dart';
 import '../widgets/mensagem_confirmacao.dart';
+import '../widgets/secao_formulario.dart';
 
 class CadastroCalcadoScreen extends StatefulWidget {
   final String modeloId;
@@ -20,11 +22,13 @@ class CadastroCalcadoScreen extends StatefulWidget {
 }
 
 class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _numeracaoController = TextEditingController();
   final _pesoController = TextEditingController();
   final _obsController = TextEditingController();
   bool _salvando = false;
   String? _msgSucesso;
+  String? _erroNumeracao;
 
   @override
   void initState() {
@@ -46,24 +50,15 @@ class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
   }
 
   Future<void> _salvar() async {
+    setState(() => _erroNumeracao = null);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      await Haptico.medio();
+      return;
+    }
+
     final numeracao = _numeracaoController.text.trim();
     final pesoTexto = _pesoController.text.trim().replaceAll(',', '.');
     final pesoGramas = pesoTexto.isEmpty ? null : double.tryParse(pesoTexto);
-    if (numeracao.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe a numeração')),
-      );
-      return;
-    }
-    if (pesoTexto.isNotEmpty &&
-        (pesoGramas == null || !pesoGramas.isFinite || pesoGramas <= 0)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Informe um peso válido, maior que zero'),
-        ),
-      );
-      return;
-    }
 
     final jaExiste = await DbService.instance.numeracaoExisteNoModelo(
       widget.modeloId,
@@ -72,11 +67,12 @@ class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
     );
     if (!mounted) return;
     if (jaExiste) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content:
-                Text('Numeração $numeracao já cadastrada para este modelo')),
+      setState(
+        () => _erroNumeracao =
+            'Numeração $numeracao já cadastrada para este modelo.',
       );
+      _formKey.currentState?.validate();
+      await Haptico.medio();
       return;
     }
 
@@ -102,6 +98,8 @@ class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
       }
 
       if (!mounted) return;
+      await Haptico.leve();
+      if (!mounted) return;
       widget.onSalvo?.call();
       if (widget.calcado != null) {
         Navigator.pop(context, true);
@@ -115,7 +113,7 @@ class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
         _pesoController.clear();
         _obsController.clear();
       });
-      Future.delayed(const Duration(seconds: 1), () {
+      Future.delayed(const Duration(seconds: 2), () {
         if (mounted) setState(() => _msgSucesso = null);
       });
     } catch (e) {
@@ -134,84 +132,108 @@ class _CadastroCalcadoScreenState extends State<CadastroCalcadoScreen> {
       appBar: AppBar(
         title: Text(widget.calcado == null ? 'Novo calçado' : 'Editar calçado'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            const SizedBox(height: 16),
-            TextField(
-              controller: _numeracaoController,
-              autofocus: true,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Numeração *',
-                hintText: 'Ex: 38',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SecaoFormulario(
+                titulo: 'Numeração',
+                icone: Icons.straighten_rounded,
+                descricao: 'Tamanho e peso desta referência.',
+                filhos: [
+                  TextFormField(
+                    controller: _numeracaoController,
+                    autofocus: true,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) {
+                      if (_erroNumeracao != null) {
+                        setState(() => _erroNumeracao = null);
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'Numeração *',
+                      hintText: 'Ex: 38',
+                      prefixIcon: Icon(Icons.numbers_rounded),
+                    ),
+                    validator: (valor) {
+                      if (valor == null || valor.trim().isEmpty) {
+                        return 'Informe a numeração';
+                      }
+                      return _erroNumeracao;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _pesoController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Peso real do calçado (opcional)',
+                      hintText: 'Ex.: 245',
+                      prefixIcon: Icon(Icons.scale_outlined),
+                      suffixText: 'g',
+                    ),
+                    validator: (valor) {
+                      final texto = (valor ?? '').trim().replaceAll(',', '.');
+                      if (texto.isEmpty) return null;
+                      final peso = double.tryParse(texto);
+                      if (peso == null || !peso.isFinite || peso <= 0) {
+                        return 'Informe um peso maior que zero';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _pesoController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Peso real do calçado (g, opcional)',
-                hintText: 'Ex.: 245',
-                prefixIcon: const Icon(Icons.scale),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
+              SecaoFormulario(
+                titulo: 'Observações',
+                icone: Icons.notes_rounded,
+                descricao: 'Detalhes que a equipe precisa lembrar.',
+                filhos: [
+                  TextFormField(
+                    controller: _obsController,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Observações (opcional)',
+                      hintText: 'Observações sobre esta numeração',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _obsController,
-              style: const TextStyle(fontSize: 18),
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Observações (opcional)',
-                hintText: 'Observações sobre esta numeração',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton.icon(
-                onPressed: _salvando ? null : _salvar,
-                icon: const Icon(Icons.save),
-                label: Text(
-                  _salvando
-                      ? 'Salvando...'
-                      : widget.calcado == null
-                          ? 'Salvar e adicionar outra'
-                          : 'Salvar alterações',
-                ),
-              ),
-            ),
-            if (_msgSucesso != null) ...[
-              const SizedBox(height: 16),
-              MensagemConfirmacao(mensagem: _msgSucesso!),
+              if (_msgSucesso != null) ...[
+                const SizedBox(height: 4),
+                MensagemConfirmacao(mensagem: _msgSucesso!),
+              ],
             ],
-          ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: FilledButton.icon(
+          onPressed: _salvando ? null : _salvar,
+          icon: _salvando
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(
+            _salvando
+                ? 'Salvando...'
+                : widget.calcado == null
+                ? 'Salvar e adicionar outra'
+                : 'Salvar alterações',
+          ),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         ),
       ),
     );

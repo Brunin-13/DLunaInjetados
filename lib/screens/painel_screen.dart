@@ -1,8 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import '../models/injetora.dart';
 import '../models/parametro.dart';
 import '../services/db_service.dart';
+import '../config/paleta.dart';
+import '../services/recarga_por_aba.dart';
 import '../services/sync_service.dart';
+import '../widgets/cartao_indicador.dart';
+import '../widgets/esqueleto.dart';
+import 'cadastro_injetora_screen.dart';
+import 'cadastro_modelo_screen.dart';
 import 'cadastro_registro_matriz_screen.dart';
 import 'injetora_detalhe_screen.dart';
 
@@ -14,18 +21,40 @@ class _ItemPainel {
 }
 
 class PainelScreen extends StatefulWidget {
-  const PainelScreen({super.key});
+  /// Atalhos disparados pelo painel inicial (classificar, observação, etc.).
+  final ValueChanged<String>? onAcaoRapida;
+
+  /// Navega para outra aba principal (ex.: Histórico, Materiais).
+  final ValueChanged<int>? onAbrirAba;
+
+  const PainelScreen({super.key, this.onAcaoRapida, this.onAbrirAba});
 
   @override
   State<PainelScreen> createState() => _PainelScreenState();
 }
 
-class _PainelScreenState extends State<PainelScreen> {
+class _PainelScreenState extends State<PainelScreen>
+    with RecargaAoFicarVisivel<PainelScreen> {
   Injetora? _injetora;
   List<_ItemPainel> _itens = [];
   String _categoria = 'dosagem';
   bool _carregando = true;
   Object? _erro;
+
+  // Resumo do painel inicial.
+  int _pecasHoje = 0;
+  int _totalMaquinas = 0;
+  int _totalModelos = 0;
+  int _pendencias = 0;
+  int _conflitos = 0;
+  String _nomeUsuario = '';
+  List<Map<String, Object?>> _ultimas = [];
+
+  @override
+  int get indiceAba => 0;
+
+  @override
+  Future<void> recarregar() => _carregar();
 
   @override
   void initState() {
@@ -33,7 +62,31 @@ class _PainelScreenState extends State<PainelScreen> {
     _carregar();
   }
 
+  /// Carrega os números do topo (peças do dia, totais e pendências).
+  Future<void> _carregarResumo() async {
+    try {
+      final dados = await DbService.instance.resumoInicio();
+      final resumo = (dados['resumo'] as Map?)?.cast<String, Object?>() ?? {};
+      final ultimas =
+          (dados['ultimas'] as List?)?.cast<Map<String, Object?>>() ?? [];
+      final nome = await DbService.instance.getNomeUsuario();
+      if (!mounted) return;
+      setState(() {
+        _totalMaquinas = (resumo['maquinas'] as num?)?.toInt() ?? 0;
+        _totalModelos = (resumo['modelos'] as num?)?.toInt() ?? 0;
+        _pecasHoje = (resumo['pecas_hoje'] as num?)?.toInt() ?? 0;
+        _pendencias = (resumo['pendencias'] as num?)?.toInt() ?? 0;
+        _conflitos = (resumo['conflitos'] as num?)?.toInt() ?? 0;
+        _ultimas = ultimas;
+        _nomeUsuario = nome ?? '';
+      });
+    } catch (_) {
+      // O resumo é complementar: uma falha aqui não impede o painel.
+    }
+  }
+
   Future<void> _carregar() async {
+    await _carregarResumo();
     try {
       final injetora = await DbService.instance.getInjetoraMaisAcessada();
       if (injetora == null) {
@@ -140,18 +193,7 @@ class _PainelScreenState extends State<PainelScreen> {
     }
   }
 
-  Color get _corCategoria {
-    switch (_categoria) {
-      case 'dosagem':
-        return Colors.deepOrange;
-      case 'fluxo':
-        return Colors.green;
-      case 'pressao':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
-  }
+  Color get _corCategoria => Paleta.corCategoria(_categoria);
 
   String _formatar(double? valor) {
     if (valor == null) return 'Pendente';
@@ -184,6 +226,22 @@ class _PainelScreenState extends State<PainelScreen> {
       ),
     );
     if (mounted) await _carregar();
+  }
+
+  Future<void> _abrirCadastroInjetora() async {
+    final salvou = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CadastroInjetoraScreen()),
+    );
+    if (salvou == true && mounted) await _carregar();
+  }
+
+  Future<void> _abrirCadastroModelo() async {
+    final salvou = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CadastroModeloScreen()),
+    );
+    if (salvou == true && mounted) await _carregar();
   }
 
   Future<void> _abrirClassificacaoRapida() async {
@@ -226,58 +284,304 @@ class _PainelScreenState extends State<PainelScreen> {
   @override
   Widget build(BuildContext context) {
     if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_erro != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, color: Colors.red, size: 40),
-              const SizedBox(height: 8),
-              const Text('Não foi possível carregar o painel'),
-              Text('$_erro', textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() => _carregando = true);
-                  _carregar();
-                },
-                icon: const Icon(Icons.refresh),
-                label: const Text('Tentar novamente'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    if (_injetora == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.factory_outlined, size: 64, color: Colors.grey),
-              SizedBox(height: 16),
-              Text(
-                'Seu painel rápido aparecerá aqui',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                textAlign: TextAlign.center,
-              ),
-              SizedBox(height: 8),
-              Text(
-                'Abra uma injetora uma vez. A mais acessada será exibida neste painel.',
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
+      return const EsqueletoPainel();
     }
 
+    return RefreshIndicator(
+      onRefresh: _carregar,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _cabecalhoBoasVindas(),
+          const SizedBox(height: 16),
+          _gradeResumo(),
+          const SizedBox(height: 16),
+          _acoesRapidas(),
+          const SizedBox(height: 20),
+          if (_erro != null)
+            _cartaoErro()
+          else if (_injetora == null)
+            _cartaoOnboarding()
+          else
+            ..._conteudoMaquina(),
+          const SizedBox(height: 24),
+          _ultimasClassificacoes(),
+        ],
+      ),
+    );
+  }
+
+  String get _saudacao {
+    final hora = DateTime.now().hour;
+    if (hora < 12) return 'Bom dia';
+    if (hora < 18) return 'Boa tarde';
+    return 'Boa noite';
+  }
+
+  String _dataHoje() {
+    final texto = DateFormat(
+      "EEEE, d 'de' MMMM",
+      'pt_BR',
+    ).format(DateTime.now());
+    if (texto.isEmpty) return texto;
+    return texto[0].toUpperCase() + texto.substring(1);
+  }
+
+  Widget _cabecalhoBoasVindas() {
+    final cores = Theme.of(context).colorScheme;
+    final nome = _nomeUsuario.isEmpty ? '' : ', $_nomeUsuario';
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [cores.primary, cores.secondary],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: cores.primary.withValues(alpha: 0.18),
+            blurRadius: 22,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$_saudacao$nome',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _dataHoje(),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Colors.white.withValues(alpha: 0.86),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Icon(Icons.insights_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _pecasHoje == 0
+                      ? 'Nenhuma peça classificada hoje ainda.'
+                      : '$_pecasHoje peça(s) classificada(s) hoje.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _gradeResumo() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final colunas = constraints.maxWidth >= 760 ? 4 : 2;
+        final largura = (constraints.maxWidth - (colunas - 1) * 12) / colunas;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: largura,
+              child: CartaoIndicador(
+                icone: Icons.fact_check_rounded,
+                valor: '$_pecasHoje',
+                rotulo: 'Peças hoje',
+                cor: Paleta.sucesso,
+                onTap: () => widget.onAbrirAba?.call(1),
+              ),
+            ),
+            SizedBox(
+              width: largura,
+              child: CartaoIndicador(
+                icone: Icons.precision_manufacturing_rounded,
+                valor: '$_totalMaquinas',
+                rotulo: 'Máquinas',
+                onTap: () => widget.onAbrirAba?.call(2),
+              ),
+            ),
+            SizedBox(
+              width: largura,
+              child: CartaoIndicador(
+                icone: Icons.checkroom_rounded,
+                valor: '$_totalModelos',
+                rotulo: 'Modelos',
+                onTap: () => widget.onAbrirAba?.call(3),
+              ),
+            ),
+            SizedBox(
+              width: largura,
+              child: CartaoIndicador(
+                icone: _pendencias > 0
+                    ? Icons.cloud_upload_rounded
+                    : Icons.cloud_done_rounded,
+                valor: _pendencias > 0 ? '$_pendencias' : 'OK',
+                rotulo: _conflitos > 0
+                    ? '$_conflitos conflito(s)'
+                    : 'Pendências de sync',
+                cor: _pendencias > 0 || _conflitos > 0
+                    ? Paleta.pendente
+                    : Paleta.sucesso,
+                onTap: () => widget.onAcaoRapida?.call('sincronizar'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _acoesRapidas() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final colunas = constraints.maxWidth >= 760 ? 4 : 2;
+        final largura = (constraints.maxWidth - (colunas - 1) * 12) / colunas;
+        final acoes = <({IconData icone, String titulo, VoidCallback onTap})>[
+          (
+            icone: Icons.rule_rounded,
+            titulo: 'Classificar peça',
+            onTap: () => widget.onAcaoRapida?.call('classificar'),
+          ),
+          (
+            icone: Icons.edit_note_rounded,
+            titulo: 'Nova anotação',
+            onTap: () => widget.onAcaoRapida?.call('observacao'),
+          ),
+          (
+            icone: Icons.inventory_2_rounded,
+            titulo: 'Materiais',
+            onTap: () => widget.onAbrirAba?.call(5),
+          ),
+          (
+            icone: Icons.sync_rounded,
+            titulo: 'Sincronizar',
+            onTap: () => widget.onAcaoRapida?.call('sincronizar'),
+          ),
+        ];
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final acao in acoes)
+              SizedBox(
+                width: largura,
+                child: BotaoAcaoRapida(
+                  icone: acao.icone,
+                  titulo: acao.titulo,
+                  onTap: acao.onTap,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _cartaoErro() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              color: Theme.of(context).colorScheme.error,
+              size: 40,
+            ),
+            const SizedBox(height: 8),
+            const Text('Não foi possível carregar o painel'),
+            Text('$_erro', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                setState(() => _carregando = true);
+                _carregar();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Tentar novamente'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cartaoOnboarding() {
+    final cores = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 68,
+              height: 68,
+              decoration: BoxDecoration(
+                color: cores.primaryContainer,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Icon(
+                Icons.rocket_launch_outlined,
+                size: 34,
+                color: cores.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Vamos começar?',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Cadastre sua primeira injetora e um modelo. Depois de abrir '
+              'a máquina, o seu painel rápido aparecerá aqui.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cores.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _abrirCadastroInjetora,
+                icon: const Icon(Icons.add),
+                label: const Text('Cadastrar injetora'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _abrirCadastroModelo,
+                icon: const Icon(Icons.checkroom_outlined),
+                label: const Text('Cadastrar modelo'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _conteudoMaquina() {
     final valores = _itens
         .map((item) => _valor(item.parametro))
         .whereType<double>()
@@ -289,69 +593,185 @@ class _PainelScreenState extends State<PainelScreen> {
     final completas = _itens.where((item) => _completo(item.parametro)).length;
     final pendentes = _itens.length - completas;
 
-    return RefreshIndicator(
-      onRefresh: _carregar,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+    return [
+      _cartaoInjetoraEmDestaque(completas: completas, pendentes: pendentes),
+      const SizedBox(height: 20),
+      Text(
+        'Parâmetros por numeração',
+        style: Theme.of(
+          context,
+        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Compare os valores cadastrados nesta máquina.',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          _cartaoInjetoraEmDestaque(completas: completas, pendentes: pendentes),
-          const SizedBox(height: 20),
-          Text(
-            'Parâmetros por numeração',
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Compare os valores cadastrados nesta máquina.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _categoriaChip('dosagem', 'Dosagem', Icons.scale_outlined),
-              _categoriaChip('fluxo', 'Fluxo', Icons.water_drop_outlined),
-              _categoriaChip('pressao', 'Pressão', Icons.speed_outlined),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (_itens.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
+          _categoriaChip('dosagem', 'Dosagem', Icons.scale_outlined),
+          _categoriaChip('fluxo', 'Fluxo', Icons.water_drop_outlined),
+          _categoriaChip('pressao', 'Pressão', Icons.speed_outlined),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (_itens.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Text(
                   'Vincule um modelo e cadastre numerações para ver os gráficos.',
                   textAlign: TextAlign.center,
                 ),
-              ),
-            )
-          else if (valores.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'Ainda não há valores para exibir nesta categoria.',
-                  textAlign: TextAlign.center,
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _abrirInjetora,
+                  icon: const Icon(Icons.factory_outlined),
+                  label: const Text('Abrir máquina e configurar'),
                 ),
-              ),
-            )
-          else
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    for (final item in _itens) _graficoLinha(item, maiorValor),
-                  ],
-                ),
-              ),
+              ],
             ),
-        ],
+          ),
+        )
+      else if (valores.isEmpty)
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'Ainda não há valores para exibir nesta categoria.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        )
+      else
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                for (final item in _itens) _graficoLinha(item, maiorValor),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Color _corClassificacao(String? classificacao) {
+    switch (classificacao) {
+      case 'Aprovada':
+        return Paleta.sucesso;
+      case 'Refugo':
+        return Paleta.erro;
+      default:
+        return Paleta.pendente;
+    }
+  }
+
+  Widget _ultimasClassificacoes() {
+    final cores = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.history_rounded, size: 20, color: cores.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Últimas classificações',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => widget.onAbrirAba?.call(4),
+                  child: const Text('Ver histórico'),
+                ),
+              ],
+            ),
+            if (_ultimas.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Nenhuma peça classificada ainda. Use "Classificar peça" '
+                  'para começar.',
+                  style: TextStyle(color: cores.onSurfaceVariant),
+                ),
+              )
+            else
+              for (final item in _ultimas)
+                Semantics(
+                  container: true,
+                  excludeSemantics: true,
+                  label:
+                      '${item['modelo_nome']}, numeração '
+                      '${item['numeracao']}, ${item['injetora_nome']}, '
+                      '${item['classificacao']}, às '
+                      '${DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch((item['criado_em'] as num).toInt()))}',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: _corClassificacao(
+                              item['classificacao'] as String?,
+                            ),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${item['modelo_nome']} · ${item['numeracao']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              Text(
+                                '${item['injetora_nome']} · '
+                                '${item['classificacao']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: cores.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          DateFormat('HH:mm').format(
+                            DateTime.fromMillisecondsSinceEpoch(
+                              (item['criado_em'] as num).toInt(),
+                            ),
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: cores.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        ),
       ),
     );
   }
@@ -497,46 +917,55 @@ class _PainelScreenState extends State<PainelScreen> {
     final valor = _valor(item.parametro);
     final temValor = valor != null && valor > 0;
     final completa = _completo(item.parametro);
-    final corStatus = completa ? Colors.green : Colors.orange;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(
-              item.rotulo,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: temValor && maiorValor > 0 ? valor / maiorValor : 0,
-                minHeight: 14,
-                color: _corCategoria,
-                backgroundColor: Colors.grey.shade200,
+    final corStatus = completa ? Paleta.sucesso : Paleta.pendente;
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label:
+          '${item.rotulo}: ${_formatar(valor)}'
+          '${completa ? '' : ', pendente'}',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 130,
+              child: Text(
+                item.rotulo,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 66,
-            child: Text(
-              _formatar(valor),
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                color: temValor ? corStatus.shade800 : Colors.orange.shade800,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+            const SizedBox(width: 8),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: temValor && maiorValor > 0 ? valor / maiorValor : 0,
+                  minHeight: 14,
+                  color: _corCategoria,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest,
+                ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 66,
+              child: Text(
+                _formatar(valor),
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: temValor ? corStatus : Paleta.pendente,
+
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

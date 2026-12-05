@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
+import '../services/recarga_por_aba.dart';
 import '../models/injetora.dart';
+import '../utils/haptics.dart';
+import '../widgets/esqueleto.dart';
+import '../widgets/estado_vazio.dart';
 import '../widgets/mensagem_confirmacao.dart';
 import 'cadastro_injetora_screen.dart';
 import 'injetora_detalhe_screen.dart';
@@ -12,10 +16,29 @@ class InjetorasScreen extends StatefulWidget {
   State<InjetorasScreen> createState() => _InjetorasScreenState();
 }
 
-class _InjetorasScreenState extends State<InjetorasScreen> {
+class _InjetorasScreenState extends State<InjetorasScreen>
+    with RecargaAoFicarVisivel<InjetorasScreen> {
   List<Injetora> _injetoras = [];
   bool _carregando = true;
+  String _busca = '';
   String? _msgSucesso;
+
+  /// Lista filtrada pela busca (nome da máquina ou fabricante/modelo).
+  List<Injetora> get _filtradas {
+    final termo = _busca.trim().toLowerCase();
+    if (termo.isEmpty) return _injetoras;
+    return _injetoras.where((injetora) {
+      final nome = injetora.nome.toLowerCase();
+      final fabricante = (injetora.fabricanteModelo ?? '').toLowerCase();
+      return nome.contains(termo) || fabricante.contains(termo);
+    }).toList();
+  }
+
+  @override
+  int get indiceAba => 2;
+
+  @override
+  Future<void> recarregar() => _carregar();
 
   @override
   void initState() {
@@ -25,11 +48,12 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
 
   Future<void> _carregar() async {
     final lista = await DbService.instance.getInjetoras();
-    if (mounted)
+    if (mounted) {
       setState(() {
         _injetoras = lista;
         _carregando = false;
       });
+    }
   }
 
   Future<void> _excluirInjetora(Injetora injetora) async {
@@ -47,13 +71,17 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Excluir', style: TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
           ),
         ],
       ),
     );
     if (confirmar == true && mounted) {
+      await Haptico.medio();
       await DbService.instance.excluirInjetora(injetora.id!);
       _carregar();
       setState(() => _msgSucesso = 'Injetora excluída');
@@ -65,10 +93,6 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
     return Column(
       children: [
         if (_msgSucesso != null) MensagemConfirmacao(mensagem: _msgSucesso!),
@@ -97,34 +121,72 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
                 ),
               ),
               Chip(
-                avatar: const Icon(Icons.factory_outlined, size: 17),
+                avatar: const Icon(
+                  Icons.precision_manufacturing_outlined,
+                  size: 17,
+                ),
                 label: Text('${_injetoras.length}'),
                 visualDensity: VisualDensity.compact,
               ),
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: TextField(
+            onChanged: (valor) => setState(() => _busca = valor),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Buscar máquina ou fabricante',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _busca.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Limpar busca',
+                      onPressed: () => setState(() => _busca = ''),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+            ),
+          ),
+        ),
         Expanded(
-          child: _injetoras.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.factory, size: 64, color: Colors.grey),
-                      SizedBox(height: 16),
-                      Text('Nenhuma injetora cadastrada'),
-                      Text(
-                        'Toque em "+" para adicionar',
-                        style: TextStyle(color: Colors.grey),
+          child: _carregando
+              ? const EsqueletoLista()
+              : _injetoras.isEmpty
+              ? EstadoVazio(
+                  icone: Icons.precision_manufacturing_rounded,
+                  titulo: 'Nenhuma injetora cadastrada',
+                  mensagem:
+                      'Cadastre a primeira máquina para começar a registrar '
+                      'a produção.',
+                  rotuloAcao: 'Adicionar injetora',
+                  iconeAcao: Icons.add_rounded,
+                  onAcao: () async {
+                    final salvou = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CadastroInjetoraScreen(),
                       ),
-                    ],
-                  ),
+                    );
+                    if (salvou == true) await _carregar();
+                  },
+                )
+              : _filtradas.isEmpty
+              ? EstadoVazio(
+                  icone: Icons.search_off_rounded,
+                  titulo: 'Nenhuma máquina encontrada',
+                  mensagem:
+                      'Nada corresponde a "${_busca.trim()}". Tente outro '
+                      'nome ou limpe a busca.',
+                  rotuloAcao: 'Limpar busca',
+                  iconeAcao: Icons.close_rounded,
+                  onAcao: () => setState(() => _busca = ''),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.all(16),
-                  itemCount: _injetoras.length,
+                  itemCount: _filtradas.length,
                   itemBuilder: (context, index) {
-                    final inv = _injetoras[index];
+                    final inv = _filtradas[index];
                     return _itemInjetora(inv);
                   },
                 ),
@@ -149,7 +211,7 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
             leading: CircleAvatar(
               backgroundColor: cores.primaryContainer,
               foregroundColor: cores.onPrimaryContainer,
-              child: const Icon(Icons.factory_outlined),
+              child: const Icon(Icons.precision_manufacturing_rounded),
             ),
             title: Text(
               inv.nome,
@@ -166,11 +228,17 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    const Icon(Icons.checkroom, size: 16, color: Colors.grey),
+                    Icon(
+                      Icons.checkroom_rounded,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       '$qtdModelos modelo(s) vinculado(s)',
-                      style: const TextStyle(color: Colors.grey),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -180,7 +248,8 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.edit, color: Color(0xFF1F6FEB)),
+                  tooltip: 'Editar ${inv.nome}',
+                  icon: Icon(Icons.edit_rounded, color: cores.primary),
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -189,7 +258,8 @@ class _InjetorasScreenState extends State<InjetorasScreen> {
                   ).then((_) => _carregar()),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete, color: Colors.red),
+                  tooltip: 'Excluir ${inv.nome}',
+                  icon: Icon(Icons.delete_rounded, color: cores.error),
                   onPressed: () => _excluirInjetora(inv),
                 ),
               ],

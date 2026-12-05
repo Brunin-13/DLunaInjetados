@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class MensagemConfirmacao extends StatelessWidget {
   final String mensagem;
@@ -15,9 +15,9 @@ class MensagemConfirmacao extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: cor.withOpacity(0.1),
+        color: cor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cor.withOpacity(0.5)),
+        border: Border.all(color: cor.withValues(alpha: 0.5)),
       ),
       child: Row(
         children: [
@@ -26,7 +26,10 @@ class MensagemConfirmacao extends StatelessWidget {
           Expanded(
             child: Text(
               mensagem,
-              style: TextStyle(color: cor, fontWeight: FontWeight.w600, fontSize: 16),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: cor,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../config/paleta.dart';
 import '../services/db_service.dart';
 import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
@@ -6,6 +7,7 @@ import '../models/calcado.dart';
 import '../models/parametro.dart';
 import '../services/sync_service.dart';
 import '../widgets/numeracao_badge.dart';
+import '../widgets/esqueleto.dart';
 import 'editar_parametro_screen.dart';
 
 class ParametrosCategoriaScreen extends StatefulWidget {
@@ -30,6 +32,7 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
   bool _carregando = true;
   String _busca = '';
   String _filtroStatus = 'todos';
+  bool _aplicandoLote = false;
 
   @override
   void initState() {
@@ -40,17 +43,16 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
   Future<void> _carregar() async {
     try {
       final db = await DbService.instance.database;
-      final modeloIds =
-          await DbService.instance.getModeloIdsVinculadosAInjetora(
-        widget.injetora.id!,
-      );
+      final modeloIds = await DbService.instance
+          .getModeloIdsVinculadosAInjetora(widget.injetora.id!);
 
       if (modeloIds.isEmpty) {
-        if (mounted)
+        if (mounted) {
           setState(() {
             _itens = [];
             _carregando = false;
           });
+        }
         return;
       }
 
@@ -117,9 +119,9 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
         final modelo = entry.value['modelo'] as ModeloSapato;
         final calcadosLista = entry.value['calcados'] as List;
         if (modelo.nome.toLowerCase().contains(_busca.toLowerCase()) ||
-            (modelo.codigo ?? '')
-                .toLowerCase()
-                .contains(_busca.toLowerCase())) {
+            (modelo.codigo ?? '').toLowerCase().contains(
+              _busca.toLowerCase(),
+            )) {
           return true;
         }
         return calcadosLista.any((item) {
@@ -134,11 +136,12 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
         return ma.nome.compareTo(mb.nome);
       });
 
-      if (mounted)
+      if (mounted) {
         setState(() {
           _itens = resultado.map((e) => e.value).toList();
           _carregando = false;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _carregando = false);
     }
@@ -196,8 +199,9 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome == null || nome.isEmpty) return;
 
-      final resultado =
-          await SyncService.instance.sincronizar(nomeUsuario: nome);
+      final resultado = await SyncService.instance.sincronizar(
+        nomeUsuario: nome,
+      );
       if (mounted && resultado['sucesso'] != true) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -212,12 +216,104 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            content: Text('Dados salvos no aparelho; erro ao sincronizar: $e'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _aplicarValorParaModelo(ModeloSapato modelo) async {
+    if (widget.categoria != 'fluxo' && widget.categoria != 'pressao') return;
+
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final valor = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Aplicar ${_nomeCategoria()} em todo o modelo'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '${_nomeCategoria()} (${widget.unidade})',
+              suffixText: widget.unidade,
+            ),
+            validator: (texto) {
+              final valor = double.tryParse(
+                (texto ?? '').trim().replaceAll(',', '.'),
+              );
+              if (valor == null || !valor.isFinite || valor <= 0) {
+                return 'Informe um valor maior que zero.';
+              }
+              return null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!(formKey.currentState?.validate() ?? false)) return;
+              Navigator.pop(
+                dialogContext,
+                double.parse(controller.text.trim().replaceAll(',', '.')),
+              );
+            },
+            child: const Text('Aplicar em todas'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (valor == null || !mounted) return;
+
+    setState(() => _aplicandoLote = true);
+    try {
+      final quantidade = await DbService.instance
+          .aplicarParametroCategoriaAoModelo(
+            injetoraId: widget.injetora.id!,
+            modeloId: modelo.id!,
+            categoria: widget.categoria,
+            valor: valor,
+          );
+      if (quantidade == 0) {
+        throw StateError('Este modelo não possui numerações cadastradas.');
+      }
+      await DbService.instance.adicionarHistorico(
+        tipo: 'parametro',
+        tabela: 'parametros',
+        registroId: '${widget.injetora.id}:${modelo.id}',
+        campo: '${widget.categoria}_aplicacao_em_lote',
+        valorNovo: '$valor ${widget.unidade} aplicado a $quantidade numerações',
+        contexto: '${widget.injetora.nome} · ${modelo.nome}',
+        nomeUsuario: await DbService.instance.getNomeUsuario() ?? '',
+      );
+      await _carregar();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
             content: Text(
-              'Dados salvos no aparelho; erro ao sincronizar: $e',
+              '${_nomeCategoria()} aplicado a $quantidade numerações de '
+              '${modelo.nome}.',
             ),
           ),
         );
       }
+      await _sincronizarEmBackground();
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível aplicar o valor: $erro')),
+      );
+    } finally {
+      if (mounted) setState(() => _aplicandoLote = false);
     }
   }
 
@@ -234,18 +330,7 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
     }
   }
 
-  Color _corCategoria() {
-    switch (widget.categoria) {
-      case 'dosagem':
-        return const Color(0xFFF57C00);
-      case 'fluxo':
-        return const Color(0xFF2E7D32);
-      case 'pressao':
-        return const Color(0xFF1F6FEB);
-      default:
-        return Colors.grey;
-    }
-  }
+  Color _corCategoria() => Paleta.corCategoria(widget.categoria);
 
   String _nomeCategoria() {
     switch (widget.categoria) {
@@ -260,11 +345,134 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
     }
   }
 
+  /// Avatar circular com a cor e o ícone da categoria.
+  Widget _avatarCategoria(Color cor) {
+    return Container(
+      width: 42,
+      height: 42,
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.14),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(_iconeCategoria(), color: cor, size: 22),
+    );
+  }
+
+  /// Pílula com o valor da categoria. Fica laranja quando não há valor.
+  Widget _pilulaValor(bool temValor, double? valor) {
+    final cor = temValor ? _corCategoria() : Paleta.pendente;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            temValor ? _iconeCategoria() : Icons.hourglass_empty_rounded,
+            size: 13,
+            color: cor,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            temValor
+                ? '${_formatarValor(valor)} ${widget.unidade}'
+                : 'Sem valor preenchido',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: cor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Bloco de uma numeração dentro do card do modelo.
+  Widget _cardNumeracao(
+    Calcado calcado,
+    Parametro? parametro,
+    ModeloSapato modelo,
+  ) {
+    final cores = Theme.of(context).colorScheme;
+    final valor = _valorCategoria(parametro);
+    final temValor = _temValor(parametro);
+    final cor = temValor ? cores.secondary : cores.tertiary;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: cores.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          NumeracaoBadge(numeracao: calcado.numeracao, cor: cor),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Numeração ${calcado.numeracao}',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                _pilulaValor(temValor, valor),
+              ],
+            ),
+          ),
+          IconButton.filledTonal(
+            tooltip: temValor ? 'Editar valor' : 'Preencher valor',
+            icon: Icon(temValor ? Icons.edit_outlined : Icons.add),
+            onPressed: () => _editarValor(calcado, modelo),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filtroChip(String valor, String texto) {
+    return ChoiceChip(
+      label: Text(texto),
+      selected: _filtroStatus == valor,
+      onSelected: (selecionado) {
+        if (selecionado) setState(() => _filtroStatus = valor);
+      },
+    );
+  }
+
+  Widget _estadoVazio(String mensagem) {
+    final cores = Theme.of(context).colorScheme;
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.checkroom_outlined,
+            size: 56,
+            color: cores.onSurfaceVariant,
+          ),
+          const SizedBox(height: 12),
+          Text(mensagem, style: TextStyle(color: cores.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_carregando) {
-      return const Center(child: CircularProgressIndicator());
+      return const EsqueletoLista();
     }
+
+    final cores = Theme.of(context).colorScheme;
+    final corCategoria = _corCategoria();
 
     final itensFiltrados = _itens
         .map((entry) {
@@ -283,7 +491,7 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: TextField(
             onChanged: (valor) {
               setState(() => _busca = valor);
@@ -291,13 +499,7 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
             },
             decoration: InputDecoration(
               hintText: 'Buscar modelo ou numeração',
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              filled: true,
-              fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-              prefixIcon: Icon(_iconeCategoria(), color: _corCategoria()),
+              prefixIcon: Icon(_iconeCategoria(), color: corCategoria),
             ),
           ),
         ),
@@ -312,170 +514,126 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
         Expanded(
           child: _itens.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.checkroom, size: 64, color: Colors.grey),
-                      SizedBox(height: 16),
-                      Text('Nenhuma numeração encontrada'),
-                    ],
-                  ),
-                )
+              ? _estadoVazio('Nenhuma numeração encontrada')
               : itensFiltrados.isEmpty
-                  ? Center(
-                      child: Text(
-                        _filtroStatus == 'todos'
-                            ? 'Nenhuma numeração encontrada'
-                            : 'Nenhuma numeração ${_filtroStatus == 'pendentes' ? 'pendente' : 'configurada'}',
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: itensFiltrados.length,
-                      itemBuilder: (context, index) {
-                        final entry = itensFiltrados[index];
-                        final modelo = entry['modelo'] as ModeloSapato;
-                        final calcadosLista = entry['calcados'] as List;
-                        final calcadosTodos = _itens.firstWhere(
-                                (item) => item['modelo'] == modelo)['calcados']
+              ? _estadoVazio(
+                  _filtroStatus == 'todos'
+                      ? 'Nenhuma numeração encontrada'
+                      : 'Nenhuma numeração '
+                            '${_filtroStatus == 'pendentes' ? 'pendente' : 'configurada'}',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  itemCount: itensFiltrados.length,
+                  itemBuilder: (context, index) {
+                    final entry = itensFiltrados[index];
+                    final modelo = entry['modelo'] as ModeloSapato;
+                    final calcadosLista = entry['calcados'] as List;
+                    final calcadosTodos =
+                        _itens.firstWhere(
+                              (item) => item['modelo'] == modelo,
+                            )['calcados']
                             as List;
-                        final configuradas = calcadosTodos.where((item) {
-                          return _temValor(item['parametro'] as Parametro?);
-                        }).length;
-                        final progresso = calcadosTodos.isEmpty
-                            ? 0.0
-                            : configuradas / calcadosTodos.length;
-                        return Column(
+                    final total = calcadosTodos.length;
+                    final configuradas = calcadosTodos.where((item) {
+                      return _temValor(item['parametro'] as Parametro?);
+                    }).length;
+                    final progresso = total == 0 ? 0.0 : configuradas / total;
+                    final completo = total > 0 && configuradas == total;
+                    final corStatus = completo
+                        ? cores.secondary
+                        : cores.tertiary;
+
+                    final cards = calcadosLista.map<Widget>((item) {
+                      return _cardNumeracao(
+                        item['calcado'] as Calcado,
+                        item['parametro'] as Parametro?,
+                        modelo,
+                      );
+                    }).toList();
+
+                    final mostrarAplicarLote =
+                        widget.categoria == 'fluxo' ||
+                        widget.categoria == 'pressao';
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      clipBehavior: Clip.antiAlias,
+                      child: ExpansionTile(
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        tilePadding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          12,
+                          0,
+                          12,
+                          12,
+                        ),
+                        leading: _avatarCategoria(corCategoria),
+                        title: Text(
+                          modelo.nome,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.checkroom,
-                                      size: 18, color: Colors.grey),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      modelo.nome,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  if (modelo.codigo != null &&
-                                      modelo.codigo!.isNotEmpty)
-                                    Text(
-                                      '(${modelo.codigo})',
-                                      style: const TextStyle(
-                                          fontSize: 14, color: Colors.grey),
-                                    ),
-                                ],
+                            if (modelo.codigo != null &&
+                                modelo.codigo!.isNotEmpty)
+                              Text(
+                                'Código: ${modelo.codigo}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: Colors.grey),
                               ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${_nomeCategoria()}: $configuradas/$total',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    color: corCategoria,
+                                  ),
                             ),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '$configuradas/${calcadosTodos.length} '
-                                      '${_nomeCategoria()} configurados',
-                                      style: TextStyle(
-                                        color:
-                                            configuradas == calcadosTodos.length
-                                                ? Colors.green.shade700
-                                                : Colors.orange.shade800,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 96,
-                                    child: LinearProgressIndicator(
-                                      value: progresso,
-                                      color:
-                                          configuradas == calcadosTodos.length
-                                              ? Colors.green
-                                              : Colors.orange,
-                                      backgroundColor: Colors.grey.shade200,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                              value: progresso,
+                              minHeight: 6,
+                              color: corStatus,
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
                             ),
-                            ...calcadosLista.map((item) {
-                              final calcado = item['calcado'] as Calcado;
-                              final parametro = item['parametro'] as Parametro?;
-                              final valor = _valorCategoria(parametro);
-                              final temValor = _temValor(parametro);
-                              final corStatus =
-                                  temValor ? Colors.green : Colors.orange;
-                              return Card(
-                                margin: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 3),
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainerHighest,
-                                child: ListTile(
-                                  dense: true,
-                                  visualDensity:
-                                      const VisualDensity(vertical: -2),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  leading: NumeracaoBadge(
-                                    numeracao: calcado.numeracao,
-                                    cor: corStatus,
-                                  ),
-                                  title: Text(
-                                    'Numeração ${calcado.numeracao}',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    temValor
-                                        ? '${_formatarValor(valor)} ${widget.unidade}'
-                                        : 'Sem valor preenchido',
-                                    style: TextStyle(
-                                      color: temValor
-                                          ? Colors.green.shade800
-                                          : Colors.orange.shade800,
-                                    ),
-                                  ),
-                                  trailing: IconButton(
-                                    icon: Icon(
-                                      temValor ? Icons.edit : Icons.add,
-                                      color: _corCategoria(),
-                                    ),
-                                    onPressed: () =>
-                                        _editarValor(calcado, modelo),
+                          ],
+                        ),
+                        children: [
+                          if (mostrarAplicarLote)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: FilledButton.tonalIcon(
+                                  onPressed: _aplicandoLote
+                                      ? null
+                                      : () => _aplicarValorParaModelo(modelo),
+                                  icon: const Icon(Icons.copy_all_outlined),
+                                  label: const Text(
+                                    'Aplicar valor em todas as numerações',
                                   ),
                                 ),
-                              );
-                            }).toList(),
-                          ],
-                        );
-                      },
-                    ),
+                              ),
+                            ),
+                          ...cards,
+                        ],
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
-    );
-  }
-
-  Widget _filtroChip(String valor, String texto) {
-    return ChoiceChip(
-      label: Text(texto),
-      selected: _filtroStatus == valor,
-      onSelected: (selecionado) {
-        if (selecionado) setState(() => _filtroStatus = valor);
-      },
     );
   }
 }

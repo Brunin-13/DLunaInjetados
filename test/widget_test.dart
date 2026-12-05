@@ -1,30 +1,27 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:producao_calcados/main.dart';
+import 'package:producao_calcados/models/material_modelo.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('material data survives serialization for local and cloud storage', () {
+    final criadoEm = DateTime(2026, 12, 1);
+    final material = MaterialModelo(
+      id: 'material-1',
+      modeloId: 'modelo-1',
+      titulo: 'EVA',
+      densidadeGcm3: 0.18,
+      volumeCm3: 240,
+      pesoGramas: 43.2,
+      criadoEm: criadoEm,
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final restaurado = MaterialModelo.fromMap(material.toMap());
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(restaurado.id, material.id);
+    expect(restaurado.modeloId, material.modeloId);
+    expect(restaurado.titulo, material.titulo);
+    expect(restaurado.densidadeGcm3, material.densidadeGcm3);
+    expect(restaurado.volumeCm3, material.volumeCm3);
+    expect(restaurado.pesoGramas, material.pesoGramas);
+    expect(restaurado.criadoEm, criadoEm);
   });
 }

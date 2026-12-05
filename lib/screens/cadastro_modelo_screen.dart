@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import '../models/modelo_sapato.dart';
-import '../widgets/botao_grande.dart';
+import '../utils/haptics.dart';
 import '../widgets/mensagem_confirmacao.dart';
+import '../widgets/secao_formulario.dart';
 
 class CadastroModeloScreen extends StatefulWidget {
   final ModeloSapato? modelo;
@@ -15,18 +16,22 @@ class CadastroModeloScreen extends StatefulWidget {
 }
 
 class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _nomeController = TextEditingController();
+  final _paresPorHoraController = TextEditingController();
   final _codigoController = TextEditingController();
   final _corController = TextEditingController();
   final _obsController = TextEditingController();
   bool _salvando = false;
   String? _msgSucesso;
+  String? _erroNome;
 
   @override
   void initState() {
     super.initState();
     if (widget.modelo != null) {
       _nomeController.text = widget.modelo!.nome;
+      _paresPorHoraController.text = widget.modelo!.paresPorHora ?? '';
       _codigoController.text = widget.modelo!.codigo ?? '';
       _corController.text = widget.modelo!.cor ?? '';
       _obsController.text = widget.modelo!.observacoes ?? '';
@@ -36,6 +41,7 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
   @override
   void dispose() {
     _nomeController.dispose();
+    _paresPorHoraController.dispose();
     _codigoController.dispose();
     _corController.dispose();
     _obsController.dispose();
@@ -43,11 +49,23 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
   }
 
   Future<void> _salvar() async {
+    setState(() => _erroNome = null);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      await Haptico.medio();
+      return;
+    }
+
     final nome = _nomeController.text.trim();
-    if (nome.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe o nome do modelo')),
-      );
+    // Evita duplicatas: não permite dois modelos com o mesmo nome.
+    final duplicado = await DbService.instance.nomeModeloExiste(
+      nome,
+      excluiId: widget.modelo?.id,
+    );
+    if (duplicado) {
+      if (!mounted) return;
+      setState(() => _erroNome = 'Já existe um modelo com este nome.');
+      _formKey.currentState?.validate();
+      await Haptico.medio();
       return;
     }
 
@@ -56,6 +74,9 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
     final modelo = ModeloSapato(
       id: widget.modelo?.id,
       nome: nome,
+      paresPorHora: _paresPorHoraController.text.trim().isEmpty
+          ? null
+          : _paresPorHoraController.text.trim(),
       codigo: _codigoController.text.trim().isEmpty
           ? null
           : _codigoController.text.trim(),
@@ -92,6 +113,7 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
     }
 
     if (mounted) {
+      await Haptico.leve();
       setState(() {
         _salvando = false;
         _msgSucesso = 'Modelo salvo com sucesso';
@@ -107,8 +129,9 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
     try {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome != null && nome.isNotEmpty) {
-        final resultado =
-            await SyncService.instance.sincronizar(nomeUsuario: nome);
+        final resultado = await SyncService.instance.sincronizar(
+          nomeUsuario: nome,
+        );
         if (mounted && resultado['sucesso'] != true) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -124,12 +147,40 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Modelo salvo no aparelho; erro ao sincronizar: $e',
-            ),
+            content: Text('Modelo salvo no aparelho; erro ao sincronizar: $e'),
           ),
         );
       }
+    }
+  }
+
+  Future<void> _excluir() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir modelo'),
+        content: const Text('Tem certeza que deseja excluir este modelo?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar == true && mounted) {
+      final navegador = Navigator.of(context);
+      await Haptico.medio();
+      await DbService.instance.excluirModelo(widget.modelo!.id!);
+      if (mounted) navegador.pop(true);
     }
   }
 
@@ -139,133 +190,142 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
       appBar: AppBar(
         title: Text(widget.modelo == null ? 'Novo modelo' : 'Editar modelo'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            if (_msgSucesso != null)
-              MensagemConfirmacao(mensagem: _msgSucesso!),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _nomeController,
-              autofocus: true,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Nome / código do modelo *',
-                hintText: 'Ex: Tênis Feminino 42',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _codigoController,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Código interno (opcional)',
-                hintText: 'Ex: TF-042',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _corController,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Cor (opcional)',
-                hintText: 'Ex: Preto',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _obsController,
-              style: const TextStyle(fontSize: 18),
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Observações (opcional)',
-                hintText: 'Observações sobre este modelo',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 32),
-            BotaoGrande(
-              texto: _salvando ? 'Salvando...' : 'Salvar modelo',
-              icone: Icons.save,
-              onPressed: _salvando
-                  ? null
-                  : () {
-                      _salvar();
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_msgSucesso != null)
+                MensagemConfirmacao(mensagem: _msgSucesso!),
+              SecaoFormulario(
+                titulo: 'Identificação',
+                icone: Icons.checkroom_outlined,
+                descricao: 'Nome, código e cor usados na produção.',
+                filhos: [
+                  TextFormField(
+                    controller: _nomeController,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) {
+                      if (_erroNome != null) {
+                        setState(() => _erroNome = null);
+                      }
                     },
-            ),
-            const SizedBox(height: 16),
-            if (widget.modelo != null)
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final confirmar = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Excluir modelo'),
-                        content: const Text(
-                            'Tem certeza que deseja excluir este modelo?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, false),
-                            child: const Text('Cancelar'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(context, true),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red),
-                            child: const Text('Excluir',
-                                style: TextStyle(color: Colors.white)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmar == true && mounted) {
-                      await DbService.instance
-                          .excluirModelo(widget.modelo!.id!);
-                      Navigator.pop(context, true);
-                    }
-                  },
-                  icon: const Icon(Icons.delete, color: Colors.red),
-                  label: const Text('Excluir',
-                      style: TextStyle(color: Colors.red, fontSize: 18)),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome / código do modelo *',
+                      hintText: 'Ex: Tênis Feminino 42',
+                      prefixIcon: Icon(Icons.checkroom_outlined),
+                    ),
+                    validator: (valor) {
+                      if (valor == null || valor.trim().isEmpty) {
+                        return 'Informe o nome do modelo';
+                      }
+                      return _erroNome;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _codigoController,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Código interno (opcional)',
+                      hintText: 'Ex: TF-042',
+                      prefixIcon: Icon(Icons.qr_code_2_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _corController,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Cor (opcional)',
+                      hintText: 'Ex: Preto',
+                      prefixIcon: Icon(Icons.palette_outlined),
+                    ),
+                  ),
+                ],
+              ),
+              SecaoFormulario(
+                titulo: 'Produção',
+                icone: Icons.speed_rounded,
+                descricao: 'Ritmo esperado desta referência.',
+                filhos: [
+                  TextFormField(
+                    controller: _paresPorHoraController,
+                    keyboardType: TextInputType.text,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Pares por hora (opcional)',
+                      hintText: 'Ex: 120 ou 100-130',
+                      helperText: 'Aparece como descrição do modelo na lista',
+                      helperMaxLines: 2,
+                      prefixIcon: Icon(Icons.speed_outlined),
+                    ),
+                  ),
+                ],
+              ),
+              SecaoFormulario(
+                titulo: 'Observações',
+                icone: Icons.notes_rounded,
+                descricao: 'Detalhes que a equipe precisa lembrar.',
+                filhos: [
+                  TextFormField(
+                    controller: _obsController,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Observações (opcional)',
+                      hintText: 'Observações sobre este modelo',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.modelo != null) ...[
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  onPressed: _salvando ? null : _excluir,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  label: Text(
+                    'Excluir modelo',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16)),
+                    minimumSize: const Size.fromHeight(52),
+                    side: BorderSide(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.error.withValues(alpha: 0.5),
+                    ),
                   ),
                 ),
-              ),
-          ],
+              ],
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: FilledButton.icon(
+          onPressed: _salvando ? null : _salvar,
+          icon: _salvando
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(_salvando ? 'Salvando...' : 'Salvar modelo'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         ),
       ),
     );

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class BotaoGrande extends StatelessWidget {
   final String texto;
@@ -27,8 +27,7 @@ class BotaoGrande extends StatelessWidget {
         icon: Icon(icone, size: 28, color: corTexto ?? Colors.white),
         label: Text(
           texto,
-          style: TextStyle(
-            fontSize: 18,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
             fontWeight: FontWeight.bold,
             color: corTexto ?? Colors.white,
           ),
@@ -45,5 +44,3 @@ class BotaoGrande extends StatelessWidget {
     );
   }
 }
-
-

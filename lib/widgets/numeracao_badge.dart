@@ -1,14 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class NumeracaoBadge extends StatelessWidget {
   final String numeracao;
   final Color cor;
 
-  const NumeracaoBadge({
-    super.key,
-    required this.numeracao,
-    required this.cor,
-  });
+  const NumeracaoBadge({super.key, required this.numeracao, required this.cor});
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +26,9 @@ class NumeracaoBadge extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 numeracao,
-                style: TextStyle(
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: cor,
-                  fontSize: 16,
+
                   fontWeight: FontWeight.w800,
                 ),
               ),

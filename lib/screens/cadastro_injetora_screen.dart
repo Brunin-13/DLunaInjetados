@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import '../models/injetora.dart';
-import '../widgets/botao_grande.dart';
+import '../utils/haptics.dart';
 import '../widgets/mensagem_confirmacao.dart';
+import '../widgets/secao_formulario.dart';
 
 class CadastroInjetoraScreen extends StatefulWidget {
   final Injetora? injetora;
@@ -15,11 +16,13 @@ class CadastroInjetoraScreen extends StatefulWidget {
 }
 
 class _CadastroInjetoraScreenState extends State<CadastroInjetoraScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _nomeController = TextEditingController();
   final _fabricanteController = TextEditingController();
   final _obsController = TextEditingController();
   bool _salvando = false;
   String? _msgSucesso;
+  String? _erroNome;
 
   @override
   void initState() {
@@ -40,11 +43,23 @@ class _CadastroInjetoraScreenState extends State<CadastroInjetoraScreen> {
   }
 
   Future<void> _salvar() async {
+    setState(() => _erroNome = null);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      await Haptico.medio();
+      return;
+    }
+
     final nome = _nomeController.text.trim();
-    if (nome.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe o nome da injetora')),
-      );
+    // Evita duplicatas: não permite duas injetoras com o mesmo nome.
+    final duplicado = await DbService.instance.nomeInjetoraExiste(
+      nome,
+      excluiId: widget.injetora?.id,
+    );
+    if (duplicado) {
+      if (!mounted) return;
+      setState(() => _erroNome = 'Já existe uma injetora com este nome.');
+      _formKey.currentState?.validate();
+      await Haptico.medio();
       return;
     }
 
@@ -86,6 +101,7 @@ class _CadastroInjetoraScreenState extends State<CadastroInjetoraScreen> {
     }
 
     if (mounted) {
+      await Haptico.leve();
       setState(() {
         _salvando = false;
         _msgSucesso = 'Injetora salva com sucesso';
@@ -101,8 +117,9 @@ class _CadastroInjetoraScreenState extends State<CadastroInjetoraScreen> {
     try {
       final nome = await DbService.instance.getNomeUsuario();
       if (nome != null && nome.isNotEmpty) {
-        final resultado =
-            await SyncService.instance.sincronizar(nomeUsuario: nome);
+        final resultado = await SyncService.instance.sincronizar(
+          nomeUsuario: nome,
+        );
         if (mounted && resultado['sucesso'] != true) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -127,124 +144,151 @@ class _CadastroInjetoraScreenState extends State<CadastroInjetoraScreen> {
     }
   }
 
+  Future<void> _excluir() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Excluir injetora'),
+        content: const Text('Tem certeza que deseja excluir esta injetora?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar == true && mounted) {
+      final navegador = Navigator.of(context);
+      await Haptico.medio();
+      await DbService.instance.excluirInjetora(widget.injetora!.id!);
+      if (mounted) navegador.pop(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title:
-            Text(widget.injetora == null ? 'Nova injetora' : 'Editar injetora'),
+        title: Text(
+          widget.injetora == null ? 'Nova injetora' : 'Editar injetora',
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            if (_msgSucesso != null)
-              MensagemConfirmacao(mensagem: _msgSucesso!),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _nomeController,
-              autofocus: true,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Nome ou número da máquina *',
-                hintText: 'Ex: Injetora 03',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _fabricanteController,
-              style: const TextStyle(fontSize: 18),
-              decoration: InputDecoration(
-                labelText: 'Fabricante / modelo (opcional)',
-                hintText: 'Ex: Arburg 520A',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _obsController,
-              style: const TextStyle(fontSize: 18),
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Observações (opcional)',
-                hintText: 'Observações sobre esta máquina',
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                filled: true,
-                fillColor:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: 32),
-            BotaoGrande(
-              texto: _salvando ? 'Salvando...' : 'Salvar injetora',
-              icone: Icons.save,
-              onPressed: _salvando
-                  ? null
-                  : () {
-                      _salvar();
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_msgSucesso != null)
+                MensagemConfirmacao(mensagem: _msgSucesso!),
+              SecaoFormulario(
+                titulo: 'Identificação',
+                icone: Icons.badge_outlined,
+                descricao: 'Como esta máquina é chamada na fábrica.',
+                filhos: [
+                  TextFormField(
+                    controller: _nomeController,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) {
+                      if (_erroNome != null) {
+                        setState(() => _erroNome = null);
+                      }
                     },
-            ),
-            const SizedBox(height: 16),
-            if (widget.injetora != null)
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final confirmar = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Excluir injetora'),
-                        content: const Text(
-                            'Tem certeza que deseja excluir esta injetora?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, false),
-                            child: const Text('Cancelar'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(context, true),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red),
-                            child: const Text('Excluir',
-                                style: TextStyle(color: Colors.white)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmar == true && mounted) {
-                      await DbService.instance
-                          .excluirInjetora(widget.injetora!.id!);
-                      Navigator.pop(context, true);
-                    }
-                  },
-                  icon: const Icon(Icons.delete, color: Colors.red),
-                  label: const Text('Excluir',
-                      style: TextStyle(color: Colors.red, fontSize: 18)),
+                    decoration: const InputDecoration(
+                      labelText: 'Nome ou número da máquina *',
+                      hintText: 'Ex: Injetora 03',
+                      prefixIcon: Icon(Icons.precision_manufacturing_outlined),
+                    ),
+                    validator: (valor) {
+                      if (valor == null || valor.trim().isEmpty) {
+                        return 'Informe o nome da máquina';
+                      }
+                      return _erroNome;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _fabricanteController,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Fabricante / modelo (opcional)',
+                      hintText: 'Ex: Arburg 520A',
+                      prefixIcon: Icon(Icons.factory_outlined),
+                    ),
+                  ),
+                ],
+              ),
+              SecaoFormulario(
+                titulo: 'Observações',
+                icone: Icons.notes_rounded,
+                descricao: 'Detalhes que a equipe precisa lembrar.',
+                filhos: [
+                  TextFormField(
+                    controller: _obsController,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Observações (opcional)',
+                      hintText: 'Observações sobre esta máquina',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.injetora != null) ...[
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  onPressed: _salvando ? null : _excluir,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  label: Text(
+                    'Excluir injetora',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16)),
+                    minimumSize: const Size.fromHeight(52),
+                    side: BorderSide(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.error.withValues(alpha: 0.5),
+                    ),
                   ),
                 ),
-              ),
-          ],
+              ],
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: FilledButton.icon(
+          onPressed: _salvando ? null : _salvar,
+          icon: _salvando
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(_salvando ? 'Salvando...' : 'Salvar injetora'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         ),
       ),
     );

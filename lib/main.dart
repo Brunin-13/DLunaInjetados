@@ -1,54 +1,40 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
 import 'services/db_service.dart';
-import 'screens/identificacao_screen.dart';
+import 'services/tema_app.dart';
+import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('pt_BR');
 
-  // Inicializa o Supabase antes de abrir o app
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
-  await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+  // Inicia a nuvem, o banco local e o idioma ao mesmo tempo para abrir o app
+  // mais rápido. A nuvem não é necessária para usar o aplicativo offline.
+  final inicializacaoNuvem = _iniciarSupabase();
+  final inicializacaoBanco = DbService.instance.init();
 
-  await DbService.instance.init();
+  await Future.wait([
+    initializeDateFormatting('pt_BR'),
+    inicializacaoNuvem,
+    inicializacaoBanco,
+  ]);
+
   final temaSalvo = await DbService.instance.lerConfiguracao('modo_escuro');
-  runApp(
-    ProducaoCalcadosApp(
-      temaInicial: temaSalvo == 'escuro' ? ThemeMode.dark : ThemeMode.light,
-    ),
-  );
+  temaApp.value = temaSalvo == 'escuro' ? ThemeMode.dark : ThemeMode.light;
+
+  runApp(const ProducaoCalcadosApp());
 }
 
-class ProducaoCalcadosApp extends StatefulWidget {
-  final ThemeMode temaInicial;
-
-  const ProducaoCalcadosApp({super.key, required this.temaInicial});
-
-  @override
-  State<ProducaoCalcadosApp> createState() => _ProducaoCalcadosAppState();
+Future<void> _iniciarSupabase() async {
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
+  // Não faz signOut automático: mantém a sessão de login aberta entre reinicializações.
 }
 
-class _ProducaoCalcadosAppState extends State<ProducaoCalcadosApp> {
-  late ThemeMode _tema;
-
-  @override
-  void initState() {
-    super.initState();
-    _tema = widget.temaInicial;
-  }
-
-  Future<void> _alterarTema(bool modoEscuro) async {
-    final novoTema = modoEscuro ? ThemeMode.dark : ThemeMode.light;
-    await DbService.instance.salvarConfiguracao(
-      'modo_escuro',
-      modoEscuro ? 'escuro' : 'claro',
-    );
-    if (mounted) setState(() => _tema = novoTema);
-  }
+class ProducaoCalcadosApp extends StatelessWidget {
+  const ProducaoCalcadosApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -68,13 +54,39 @@ class _ProducaoCalcadosAppState extends State<ProducaoCalcadosApp> {
           secondary: const Color(0xFF8DD9C5),
           tertiary: const Color(0xFFF1C36D),
         );
-    return MaterialApp(
-      title: 'DLuna Calcados',
-      themeMode: _tema,
-      theme: _temaAplicativo(esquemaClaro),
-      darkTheme: _temaAplicativo(esquemaEscuro),
-      home: AppRouter(onThemeChanged: _alterarTema),
-      debugShowCheckedModeBanner: false,
+
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: temaApp,
+      builder: (context, tema, _) {
+        return MaterialApp(
+          title: 'DLuna Calcados',
+          themeMode: tema,
+          theme: _temaAplicativo(esquemaClaro),
+          darkTheme: _temaAplicativo(esquemaEscuro),
+          themeAnimationDuration: const Duration(milliseconds: 250),
+          themeAnimationCurve: Curves.easeInOut,
+          // Datas, menus de texto e diálogos internos em português do Brasil.
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          // Limita o aumento de fonte do sistema para não estourar layouts,
+          // mantendo a leitura confortável em telas grandes.
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: media.textScaler.clamp(
+                  minScaleFactor: 0.9,
+                  maxScaleFactor: 1.35,
+                ),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: const AppRouter(onThemeChanged: alterarModoEscuro),
+          debugShowCheckedModeBanner: false,
+        );
+      },
     );
   }
 }
@@ -84,29 +96,100 @@ ThemeData _temaAplicativo(ColorScheme cores) {
   final contornoCartao = escuro
       ? cores.outlineVariant.withValues(alpha: 0.35)
       : const Color(0xFFE5EBF1);
+  final superficie = escuro ? const Color(0xFF192630) : Colors.white;
+  final fundo = escuro ? const Color(0xFF101A22) : const Color(0xFFF3F6F9);
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: cores,
+    fontFamily: 'Inter',
+  );
+
+  // Tipografia única: tamanhos e pesos definidos em um só lugar. As telas
+  // devem usar Theme.of(context).textTheme em vez de fontSize solto.
+  final textTheme = base.textTheme
+      .copyWith(
+        headlineLarge: const TextStyle(
+          fontSize: 30,
+          fontWeight: FontWeight.w800,
+          height: 1.15,
+          letterSpacing: -0.5,
+        ),
+        headlineMedium: const TextStyle(
+          fontSize: 25,
+          fontWeight: FontWeight.w800,
+          height: 1.2,
+          letterSpacing: -0.3,
+        ),
+        headlineSmall: const TextStyle(
+          fontSize: 21,
+          fontWeight: FontWeight.w700,
+          height: 1.25,
+        ),
+        titleLarge: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+        ),
+        titleMedium: const TextStyle(
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        titleSmall: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        ),
+        bodyLarge: const TextStyle(fontSize: 15.5, height: 1.45),
+        bodyMedium: const TextStyle(fontSize: 14, height: 1.45),
+        bodySmall: const TextStyle(fontSize: 12.5, height: 1.4),
+        labelLarge: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        labelMedium: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+        labelSmall: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+        ),
+      )
+      .apply(
+        bodyColor: cores.onSurface,
+        displayColor: cores.onSurface,
+        fontFamily: 'Inter',
+      );
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: cores,
-    scaffoldBackgroundColor: escuro
-        ? const Color(0xFF101A22)
-        : const Color(0xFFF3F6F9),
+    fontFamily: 'Inter',
+    textTheme: textTheme,
+    scaffoldBackgroundColor: fundo,
+    // Transição suave e consistente entre telas em todas as plataformas.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: ZoomPageTransitionsBuilder(),
+        TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+        TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
+        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+      },
+    ),
     appBarTheme: AppBarTheme(
       centerTitle: false,
       elevation: 0,
       scrolledUnderElevation: 1,
-      backgroundColor: escuro
-          ? const Color(0xFF101A22)
-          : const Color(0xFFF3F6F9),
+      surfaceTintColor: Colors.transparent,
+      backgroundColor: fundo,
       foregroundColor: cores.onSurface,
-      titleTextStyle: TextStyle(
-        color: cores.onSurface,
-        fontSize: 20,
+      titleTextStyle: textTheme.titleLarge?.copyWith(
         fontWeight: FontWeight.w700,
       ),
     ),
     cardTheme: CardThemeData(
-      color: escuro ? const Color(0xFF192630) : Colors.white,
+      color: superficie,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
@@ -114,10 +197,44 @@ ThemeData _temaAplicativo(ColorScheme cores) {
         side: BorderSide(color: contornoCartao),
       ),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: superficie,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      titleTextStyle: textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        color: cores.onSurfaceVariant,
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: superficie,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: cores.primary,
+      unselectedLabelColor: cores.onSurfaceVariant,
+      indicatorColor: cores.primary,
+      dividerColor: contornoCartao,
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: cores.primary,
+      selectedColor: cores.onPrimaryContainer,
+      selectedTileColor: cores.primaryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: escuro ? const Color(0xFF192630) : const Color(0xFFF8FAFC),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      prefixIconColor: cores.onSurfaceVariant,
+      hintStyle: TextStyle(
+        color: cores.onSurfaceVariant.withValues(alpha: 0.8),
+      ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: cores.outlineVariant),
@@ -153,10 +270,64 @@ ThemeData _temaAplicativo(ColorScheme cores) {
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+    ),
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       side: BorderSide(color: cores.outlineVariant),
       labelStyle: TextStyle(color: cores.onSurfaceVariant),
+      selectedColor: cores.primaryContainer,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: cores.outlineVariant)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 68,
+      elevation: 0,
+      backgroundColor: superficie,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: cores.primaryContainer,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      labelTextStyle: WidgetStatePropertyAll(
+        TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: cores.onSurfaceVariant,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith((estados) {
+        final selecionado = estados.contains(WidgetState.selected);
+        return IconThemeData(
+          size: 24,
+          color: selecionado
+              ? cores.onPrimaryContainer
+              : cores.onSurfaceVariant,
+        );
+      }),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: cores.primary,
+      linearTrackColor: cores.primary.withValues(alpha: 0.16),
+      linearMinHeight: 3,
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: cores.primary,
@@ -165,7 +336,16 @@ ThemeData _temaAplicativo(ColorScheme cores) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
+      showCloseIcon: true,
+      insetPadding: const EdgeInsets.all(16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: cores.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      textStyle: TextStyle(color: cores.onInverseSurface, fontSize: 12),
     ),
     dividerTheme: DividerThemeData(
       color: cores.outlineVariant.withValues(alpha: 0.55),
@@ -184,23 +364,31 @@ class AppRouter extends StatefulWidget {
 }
 
 class _AppRouterState extends State<AppRouter> {
-  late final Future<String?> _nomeUsuario = DbService.instance.getNomeUsuario();
+  StreamSubscription<AuthState>? _assinaturaAuth;
+
+  @override
+  void initState() {
+    super.initState();
+    // Reconstrói a rota sempre que o usuário entra ou sai da conta.
+    _assinaturaAuth = Supabase.instance.client.auth.onAuthStateChange.listen((
+      _,
+    ) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _assinaturaAuth?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<String?>(
-      future: _nomeUsuario,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
-        if (snapshot.data == null || snapshot.data!.isEmpty) {
-          return IdentificacaoScreen(onThemeChanged: widget.onThemeChanged);
-        }
-        return HomeScreen(onThemeChanged: widget.onThemeChanged);
-      },
-    );
+    final sessao = Supabase.instance.client.auth.currentSession;
+    if (sessao == null) {
+      return const LoginScreen();
+    }
+    return HomeScreen(onThemeChanged: widget.onThemeChanged);
   }
 }

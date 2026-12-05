@@ -4,4 +4,5 @@ class Unidades {
   static const String fluxo = 'L/min';
   static const String pressao = 'bar';
   static const String dosagem = 'g';
+  static const String aquecimento = '°C';
 }
