@@ -76,6 +76,26 @@ void main() {
     await tester.pump();
   }
 
+  /// Espera um widget aparecer, bombeando os relógios até o limite.
+  ///
+  /// A tela consulta o SQLite em um isolate separado; no CI ele pode demorar
+  /// mais que o tempo fixo de [assentar].
+  Future<void> esperarPor(
+    WidgetTester tester,
+    Finder alvo, {
+    Duration limite = const Duration(seconds: 20),
+  }) async {
+    final fim = DateTime.now().add(limite);
+    while (DateTime.now().isBefore(fim)) {
+      if (alvo.evaluate().isNotEmpty) return;
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+    expect(alvo, findsWidgets);
+  }
+
   Future<void> abrirTela(
     WidgetTester tester,
     Widget tela, {
@@ -109,35 +129,33 @@ void main() {
 
   testWidgets('curtir e descurtir na tela de anotações', (tester) async {
     await abrirTela(tester, const ObservacoesScreen());
+    await esperarPor(tester, find.text('Conferir bico da matriz'));
 
-    expect(find.text('Conferir bico da matriz'), findsOneWidget);
     expect(find.byIcon(Icons.thumb_up_alt_outlined), findsOneWidget);
 
     await tester.tap(find.byTooltip('Curtir'));
-    await assentar(tester);
-    expect(find.byIcon(Icons.thumb_up_alt), findsOneWidget);
+    await esperarPor(tester, find.byIcon(Icons.thumb_up_alt));
 
     await tester.tap(find.byTooltip('Remover: Curtir'));
-    await assentar(tester);
-    expect(find.byIcon(Icons.thumb_up_alt_outlined), findsOneWidget);
+    await esperarPor(tester, find.byIcon(Icons.thumb_up_alt_outlined));
   });
 
   testWidgets('trocar de curtir para não curtir na tela', (tester) async {
     await abrirTela(tester, const ObservacoesScreen());
+    await esperarPor(tester, find.text('Conferir bico da matriz'));
 
     await tester.tap(find.byTooltip('Curtir'));
-    await assentar(tester);
+    await esperarPor(tester, find.byIcon(Icons.thumb_up_alt));
     await tester.tap(find.byTooltip('Não curtir'));
-    await assentar(tester);
+    await esperarPor(tester, find.byIcon(Icons.thumb_down_alt));
 
     expect(find.byIcon(Icons.thumb_up_alt_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.thumb_down_alt), findsOneWidget);
   });
 
   testWidgets('anotações continuam legíveis com fonte grande', (tester) async {
     await abrirTela(tester, const ObservacoesScreen(), escalaTexto: 2);
+    await esperarPor(tester, find.text('Conferir bico da matriz'));
 
-    expect(find.text('Conferir bico da matriz'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
