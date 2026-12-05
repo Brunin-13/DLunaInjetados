@@ -270,43 +270,6 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
     }
   }
 
-  /// Pede o nome de exibição quando a conta ainda não tem um.
-  Future<void> _definirNome() async {
-    var texto = _nomeUsuario;
-    final nome = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Seu nome'),
-        content: TextFormField(
-          initialValue: _nomeUsuario,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Como você aparece para a equipe',
-            hintText: 'Ex.: Ana',
-          ),
-          onChanged: (valor) => texto = valor,
-          onFieldSubmitted: (valor) => Navigator.pop(context, valor),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, texto),
-            child: const Text('Salvar'),
-          ),
-        ],
-      ),
-    );
-    final limpo = nome?.trim() ?? '';
-    if (limpo.isEmpty) return;
-    await DbService.instance.salvarNomeUsuario(limpo);
-    if (!mounted) return;
-    setState(() => _nomeUsuario = limpo);
-  }
-
   Color _corTag(BuildContext context, String tag) {
     switch (tag) {
       case 'Urgente':
@@ -416,7 +379,7 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
               color: cores.secondaryContainer,
               margin: EdgeInsets.zero,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                 child: Row(
                   children: [
                     Icon(
@@ -426,16 +389,12 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Seu nome está vazio. Defina para aparecer nas '
-                        'anotações e registros da equipe.',
+                        'Seu nome está vazio. Peça ao administrador para '
+                        'ajustar no banco de dados.',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: cores.onSecondaryContainer,
                         ),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: _definirNome,
-                      child: const Text('Definir'),
                     ),
                   ],
                 ),

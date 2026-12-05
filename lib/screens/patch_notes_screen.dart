@@ -12,6 +12,23 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2',
+      build: 27,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'Opção "Trocar nome" do menu. O nome aparece a partir da conta; se '
+              'precisar mudar, ajuste no banco de dados.',
+          'Atalhos "Configurações" e "Como usar o aplicativo" da seção Mais. '
+              'Os dois continuam no menu do topo.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'O aviso de nome vazio nas Anotações agora orienta a pedir o ajuste '
+              'ao administrador, sem botão de edição.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.1',
       build: 26,
       data: '05/12/2026',

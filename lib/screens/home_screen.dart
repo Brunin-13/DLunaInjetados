@@ -369,37 +369,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _trocarNome() async {
-    final nome = await showDialog<String>(
-      context: context,
-      builder: (context) {
-        final ctrl = TextEditingController(text: _nomeUsuario);
-        return AlertDialog(
-          title: const Text('Trocar nome'),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Novo nome'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, ctrl.text.trim()),
-              child: const Text('Salvar'),
-            ),
-          ],
-        );
-      },
-    );
-    if (nome != null && nome.isNotEmpty) {
-      await DbService.instance.salvarNomeUsuario(nome);
-      if (mounted) setState(() => _nomeUsuario = nome);
-    }
-  }
-
   Future<void> _sincronizar({bool notificar = true}) async {
     if (!mounted) return;
     if (_sincronizando) {
@@ -654,28 +623,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onTap: () {
                   Navigator.pop(context);
                   _abrirDiagnostico();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.settings_rounded),
-                title: const Text('Configurações'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _abrirConfiguracoes();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.help_outline_rounded),
-                title: const Text('Como usar o aplicativo'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _abrirAjuda();
                 },
               ),
               ListTile(
@@ -1064,7 +1011,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             PopupMenuButton<String>(
               tooltip: 'Mais opções',
               onSelected: (valor) {
-                if (valor == 'trocar_nome') _trocarNome();
                 if (valor == 'processar') _sincronizar();
                 if (valor == 'ver_conflitos') _verConflitos();
                 if (valor == 'configuracoes') _abrirConfiguracoes();
@@ -1091,13 +1037,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       title: Text('Verificar atualizações'),
                     ),
                   ),
-                const PopupMenuItem(
-                  value: 'trocar_nome',
-                  child: ListTile(
-                    leading: Icon(Icons.person_rounded),
-                    title: Text('Trocar nome'),
-                  ),
-                ),
                 const PopupMenuItem(
                   value: 'processar',
                   child: ListTile(

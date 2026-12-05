@@ -1,7 +1,7 @@
 name: producao_calcados
 description: App de controle de produção para fábrica de calçados com injetoras.
 publish_to: 'none'
-version: 1.9.1+26
+version: 1.9.2+27
 
 environment:
   sdk: '>=3.12.0 <4.0.0'

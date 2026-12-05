@@ -28,8 +28,8 @@ void main() {
 
   test('a versão mais recente das notas é a atual do pubspec', () {
     final maisRecente = PatchNotesScreen.versoes.first;
-    expect(maisRecente.versao, '1.9.1');
-    expect(maisRecente.build, 26);
+    expect(maisRecente.versao, '1.9.2');
+    expect(maisRecente.build, 27);
     expect(maisRecente.secoes, isNotEmpty);
   });
 

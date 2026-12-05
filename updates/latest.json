@@ -1,8 +1,8 @@
 {
-  "version": "1.9.1",
-  "build_number": 26,
+  "version": "1.9.2",
+  "build_number": 27,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Nova tela de Atualizações, com a versão instalada, a versão publicada, as notas e o botão Baixar e instalar. Atalho para abrir a página da release no navegador e baixar o APK manualmente. Mensagens claras quando falta internet, quando a verificação demora ou quando ainda não há versão publicada. A entrada Atualizações também está em Configurações."
+  "release_notes": "Remove a opção Trocar nome do menu (o nome vem da conta; ajustes devem ser feitos no banco) e os atalhos Configurações e Como usar o aplicativo apenas da seção Mais; os dois continuam no menu do topo. O aviso de nome vazio nas Anotações agora só orienta a pedir o ajuste ao administrador."
 }
