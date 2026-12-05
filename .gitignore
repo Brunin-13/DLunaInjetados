@@ -22,3 +22,4 @@ ios/*.mobileprovision
 *.rar
 temp_read.py
 .vscode/
+third_party/**/pubspec.lock
