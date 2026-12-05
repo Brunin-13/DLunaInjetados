@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/injetora.dart';
 import '../config/unidades.dart';
+import 'aquecimento_modelos_screen.dart';
 import 'modelos_da_injetora_screen.dart';
 import 'parametros_categoria_screen.dart';
 
@@ -21,7 +22,7 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -49,6 +50,7 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
             Tab(text: 'Dosagens', icon: Icon(Icons.fitness_center)),
             Tab(text: 'Fluxo', icon: Icon(Icons.water_drop)),
             Tab(text: 'Pressão', icon: Icon(Icons.speed)),
+            Tab(text: 'Aquecimento', icon: Icon(Icons.thermostat)),
           ],
         ),
       ),
@@ -77,6 +79,7 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
             categoria: 'pressao',
             unidade: Unidades.pressao,
           ),
+          AquecimentoModelosScreen(injetora: widget.injetora),
         ],
       ),
     );

@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../config/paleta.dart';
+
 /// Notas de atualização exibidas na aba Configurações.
 ///
 /// A versão mais recente deve ficar sempre no topo da lista. Ao publicar uma
-/// nova versão, acrescente um novo [VersaoNotas] aqui.
+/// nova versão, acrescente um novo [VersaoNotas] aqui, agrupando as mudanças
+/// em [CategoriaNovidade].
 class PatchNotesScreen extends StatelessWidget {
   const PatchNotesScreen({super.key});
 
@@ -12,153 +15,200 @@ class PatchNotesScreen extends StatelessWidget {
       versao: '1.9.0',
       build: 25,
       data: '05/12/2026',
-      novidades: [
-        'Anotações: cada voto agora é identificado pela conta (id do Supabase), '
-            'e não mais pelo nome. Alternar entre 👍 e 👎, remover o voto e '
-            'editar a anotação continuam funcionando.',
-        'Os totais de votos são recalculados a partir de quem votou — no '
-            'aparelho e no servidor —, corrigindo contagens antigas infladas.',
-        'Se o seu nome estiver vazio, a tela de Anotações avisa e oferece um '
-            'botão para defini-lo.',
-        'Datas, menus de texto e diálogos internos agora aparecem em português '
-            'do Brasil.',
-        'iPhone/iPad: permissões de câmera e de fotos declaradas para importar '
-            'fichas por imagem.',
-        'Acessibilidade: leitores de tela descrevem os botões de voto e os '
-            'gráficos do painel.',
-        'Tipografia unificada: os textos usam os tamanhos do tema (fonte Inter) '
-            'em vez de tamanhos soltos.',
-        'Publicação: APK de release assinado com chave própria e geração '
-            'automática pelo GitHub Actions ao enviar uma tag.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Anotações: cada voto agora é identificado pela conta (id do Supabase), '
+              'e não mais pelo nome. Alternar entre 👍 e 👎, remover o voto e '
+              'editar a anotação continuam funcionando.',
+          'Configurações: novo Diagnóstico de sincronização, com conexão, conta, '
+              'última sincronização, registros pendentes e conflitos em um só '
+              'lugar.',
+          'Injetoras: a aba Aquecimento voltou, mostrando o aquecimento de cada '
+              'modelo vinculado à máquina.',
+          'iPhone/iPad: permissões de câmera e de fotos declaradas para importar '
+              'fichas por imagem.',
+          'Acessibilidade: leitores de tela descrevem os botões de voto e os '
+              'gráficos do painel.',
+          'Publicação: APK de release assinado com chave própria e geração '
+              'automática pelo GitHub Actions ao enviar uma tag.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Os totais de votos são recalculados a partir de quem votou — no '
+              'aparelho e no servidor —, corrigindo contagens antigas infladas.',
+          'Se o seu nome estiver vazio, a tela de Anotações avisa e oferece um '
+              'botão para defini-lo.',
+          'O botão voltar do celular (e o gesto de voltar) não fecha mais o '
+              'aplicativo: ele retorna para o Início.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Datas, menus de texto e diálogos internos agora aparecem em português '
+              'do Brasil.',
+          'Tipografia unificada: os textos usam os tamanhos do tema (fonte Inter) '
+              'em vez de tamanhos soltos.',
+          'Botões de voto das Anotações maiores, com área de toque de 48 dp.',
+          'Gráficos do painel se adaptam a fontes grandes, sem cortar valores.',
+          'APK menor: o R8 agora remove código e recursos não usados, com regras '
+              'para a leitura de imagem continuar funcionando.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'Tela de identificação antiga, que não era mais usada.',
+          'Arquivos e imagens que não eram utilizados pelo aplicativo.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.8.1',
       build: 24,
       data: '05/12/2026',
-      novidades: [
-        'Votação das Anotações corrigida: cada pessoa vota uma vez, tocar de '
-            'novo no mesmo botão remove o voto e dá para alternar entre 👍 e 👎.',
-        'Editar uma anotação não zera mais os votos nem apaga os comentários.',
-        'A votação também aparece no detalhe da anotação, com rótulos para '
-            'leitores de tela e destaque no botão escolhido.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Votação das Anotações corrigida: cada pessoa vota uma vez, tocar de '
+              'novo no mesmo botão remove o voto e dá para alternar entre 👍 e 👎.',
+          'Editar uma anotação não zera mais os votos nem apaga os comentários.',
+          'A votação também aparece no detalhe da anotação, com rótulos para '
+              'leitores de tela e destaque no botão escolhido.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.8.0',
       build: 22,
       data: '05/12/2026',
-      novidades: [
-        'Novo visual em todo o aplicativo: cores, fonte Inter e espaçamento '
-            'padronizados, com modo claro e escuro ajustados.',
-        'Novo ícone com o símbolo de fábrica e tela de abertura na identidade '
-            'DLuna.',
-        'Início virou um painel: saudação, peças classificadas hoje, máquinas, '
-            'modelos, pendências de sincronização, atalhos e últimas '
-            'classificações.',
-        'Status de sincronização no topo. Toque na pílula para ver pendências, '
-            'conflitos e a última sincronização.',
-        'No celular, navegação na parte de baixo (Início, Classificar, '
-            'Máquinas e Mais). No computador, menu lateral fixo.',
-        'Login repaginado, com mostrar/ocultar senha, "Lembrar senha" guardada '
-            'com segurança e "Esqueci minha senha" por código.',
-        'Anotações (antigo Mural de Recados): votação 👍👎, comentários, fixar, '
-            'concluir e cores.',
-        'Materiais: nova aba "Categorizar Mat." com categorias, subcategorias, '
-            'matérias-primas e percentuais.',
-        'Busca em Máquinas e Materiais, além das listas que já tinham.',
-        'Cadastros de injetora, modelo, material, calçado e matriz com '
-            'validação no próprio campo, seções organizadas e botão salvar '
-            'fixo.',
-        'Listas com carregamento animado e telas vazias explicando o próximo '
-            'passo.',
-        'Exclusões de anotações, materiais e categorias agora têm "Desfazer".',
-        'Vibração leve em ações importantes no celular e respeito à opção '
-            '"reduzir animações" do sistema.',
-        'Correções: seletor de modelo nos materiais, limite de 2.000 '
-            'caracteres nas anotações, rascunho preservado e bloqueio de nomes '
-            'duplicados.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Novo visual em todo o aplicativo: cores, fonte Inter e espaçamento '
+              'padronizados, com modo claro e escuro ajustados.',
+          'Novo ícone com o símbolo de fábrica e tela de abertura na identidade '
+              'DLuna.',
+          'Início virou um painel: saudação, peças classificadas hoje, máquinas, '
+              'modelos, pendências de sincronização, atalhos e últimas '
+              'classificações.',
+          'Status de sincronização no topo. Toque na pílula para ver pendências, '
+              'conflitos e a última sincronização.',
+          'No celular, navegação na parte de baixo (Início, Classificar, '
+              'Máquinas e Mais). No computador, menu lateral fixo.',
+          'Login repaginado, com mostrar/ocultar senha, "Lembrar senha" guardada '
+              'com segurança e "Esqueci minha senha" por código.',
+          'Anotações (antigo Mural de Recados): votação 👍👎, comentários, fixar, '
+              'concluir e cores.',
+          'Materiais: nova aba "Categorizar Mat." com categorias, subcategorias, '
+              'matérias-primas e percentuais.',
+          'Busca em Máquinas e Materiais, além das listas que já tinham.',
+          'Cadastros de injetora, modelo, material, calçado e matriz com '
+              'validação no próprio campo, seções organizadas e botão salvar '
+              'fixo.',
+          'Listas com carregamento animado e telas vazias explicando o próximo '
+              'passo.',
+          'Exclusões de anotações, materiais e categorias agora têm "Desfazer".',
+          'Vibração leve em ações importantes no celular e respeito à opção '
+              '"reduzir animações" do sistema.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Correções: seletor de modelo nos materiais, limite de 2.000 '
+              'caracteres nas anotações, rascunho preservado e bloqueio de nomes '
+              'duplicados.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.7.0',
       build: 21,
       data: '03/12/2026',
-      novidades: [
-        'Fichas técnicas: depois de copiar uma ficha, aparece um botão para '
-            'colar ao lado de "Nova configuração". Ao tocar, a ficha copiada '
-            'abre preenchida para você ajustar e salvar como nova.',
-        'Fichas técnicas: campos de preenchimento mais claros e com texto '
-            'legível no modo escuro. Os parâmetros ficaram em blocos '
-            'organizados, sem palavras cortadas.',
-        'Injetoras: os ícones de configuração saíram da barra superior. Para '
-            'vincular modelos, use o botão de adicionar no resumo da lista.',
-        'Modelos da injetora: quando já existe um modelo vinculado, o botão + '
-            'para adicionar outro fica no canto superior direito do resumo.',
-        'Fluxo e Pressão: tela redesenhada, com cada modelo em um card, barra '
-            'de progresso e valores coloridos. Os botões de editar continuam '
-            'no mesmo lugar.',
-        'Modo escuro: a troca nas configurações agora funciona na hora e a '
-            'escolha fica salva ao fechar o aplicativo.',
-        'Calçados do modelo: o botão + para adicionar numeração ficou na barra '
-            'superior. Cada numeração mostra se está Completa ou Incompleta, '
-            'com os valores em destaque.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Fichas técnicas: depois de copiar uma ficha, aparece um botão para '
+              'colar ao lado de "Nova configuração". Ao tocar, a ficha copiada '
+              'abre preenchida para você ajustar e salvar como nova.',
+          'Modelos da injetora: quando já existe um modelo vinculado, o botão + '
+              'para adicionar outro fica no canto superior direito do resumo.',
+          'Fluxo e Pressão: tela redesenhada, com cada modelo em um card, barra '
+              'de progresso e valores coloridos. Os botões de editar continuam '
+              'no mesmo lugar.',
+          'Calçados do modelo: o botão + para adicionar numeração ficou na barra '
+              'superior. Cada numeração mostra se está Completa ou Incompleta, '
+              'com os valores em destaque.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Fichas técnicas: campos de preenchimento mais claros e com texto '
+              'legível no modo escuro. Os parâmetros ficaram em blocos '
+              'organizados, sem palavras cortadas.',
+          'Modo escuro: a troca nas configurações agora funciona na hora e a '
+              'escolha fica salva ao fechar o aplicativo.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Injetoras: os ícones de configuração saíram da barra superior. Para '
+              'vincular modelos, use o botão de adicionar no resumo da lista.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.6.0',
       build: 20,
       data: '03/12/2026',
-      novidades: [
-        'Correção: editar um modelo logo depois de sincronizar não gera mais '
-            'conflito falso. O aparelho que fez a alteração mais recente é '
-            'mantido, sem interromper o trabalho.',
-        'A tela de avisos de conflito ficou mais estável e mostra uma opção de '
-            'tentar de novo caso ocorra uma falha ao carregar.',
-        'Aplicativo mais fluido: as abas abrem na hora e não recarregam tudo '
-            'ao trocar de tela. Ao voltar para uma aba, ela mantém a busca e a '
-            'posição da rolagem.',
-        'Busca mais rápida: a lista espera você parar de digitar por um '
-            'instante antes de pesquisar, então o teclado não trava.',
-        'Histórico mais leve: mostra as 150 alterações mais recentes e carrega '
-            'as anteriores automaticamente ao rolar a lista.',
-        'Tela inicial abre mais rápido, com menos consultas ao banco.',
-        'Sincronização em segundo plano mais econômica e abertura do app mais '
-            'rápida.',
-        'Modelos de calçado: o lápis de edição saiu da lista. Para editar um '
-            'modelo, abra-o e use a engrenagem no topo da tela.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Correção: editar um modelo logo depois de sincronizar não gera mais '
+              'conflito falso. O aparelho que fez a alteração mais recente é '
+              'mantido, sem interromper o trabalho.',
+          'A tela de avisos de conflito ficou mais estável e mostra uma opção de '
+              'tentar de novo caso ocorra uma falha ao carregar.',
+          'Busca mais rápida: a lista espera você parar de digitar por um '
+              'instante antes de pesquisar, então o teclado não trava.',
+          'Tela inicial abre mais rápido, com menos consultas ao banco.',
+          'Sincronização em segundo plano mais econômica e abertura do app mais '
+              'rápida.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Aplicativo mais fluido: as abas abrem na hora e não recarregam tudo '
+              'ao trocar de tela. Ao voltar para uma aba, ela mantém a busca e a '
+              'posição da rolagem.',
+          'Histórico mais leve: mostra as 150 alterações mais recentes e carrega '
+              'as anteriores automaticamente ao rolar a lista.',
+          'Modelos de calçado: o lápis de edição saiu da lista. Para editar um '
+              'modelo, abra-o e use a engrenagem no topo da tela.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.5.0',
       build: 18,
       data: '03/12/2026',
-      novidades: [
-        'Pares por hora no cadastro do modelo, aceitando números e letras '
-            '(ex.: 120, 100-130, ~95). O valor aparece como descrição do '
-            'modelo na lista.',
-        'Novo botão de engrenagem dentro do modelo para editar o nome e os '
-            'demais dados rapidamente.',
-        'Tela de Notas de atualização na aba Configurações, com o resumo de '
-            'cada versão.',
-        'Limpeza automática e silenciosa dos dados que já foram confirmados '
-            'no banco de dados, liberando espaço no aparelho.',
-        'Aplicativo mais leve: dependências não utilizadas foram removidas e '
-            'os recursos do Android foram reduzidos.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Pares por hora no cadastro do modelo, aceitando números e letras '
+              '(ex.: 120, 100-130, ~95). O valor aparece como descrição do '
+              'modelo na lista.',
+          'Novo botão de engrenagem dentro do modelo para editar o nome e os '
+              'demais dados rapidamente.',
+          'Tela de Notas de atualização na aba Configurações, com o resumo de '
+              'cada versão.',
+          'Limpeza automática e silenciosa dos dados que já foram confirmados '
+              'no banco de dados, liberando espaço no aparelho.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Aplicativo mais leve: dependências não utilizadas foram removidas e '
+              'os recursos do Android foram reduzidos.',
+        ]),
       ],
     ),
     VersaoNotas(
       versao: '1.4.0',
       build: 17,
       data: '02/12/2026',
-      novidades: [
-        'Nova aba Matriz dentro dos modelos: crie matrizes e configure o bico '
-            'em mm.',
-        'O bico foi removido da tela de classificação da produção e a opção '
-            'Aquecimento saiu da tela da máquina.',
-        'Leitura de imagem corrigida no APK: reconhece modelo, numerações, '
-            'dosagens, fluxo e pressão, reaproveita o modelo existente e '
-            'preenche as abas correspondentes.',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Nova aba Matriz dentro dos modelos: crie matrizes e configure o bico '
+              'em mm.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Leitura de imagem corrigida no APK: reconhece modelo, numerações, '
+              'dosagens, fluxo e pressão, reaproveita o modelo existente e '
+              'preenche as abas correspondentes.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'O bico foi removido da tela de classificação da produção e a opção '
+              'Aquecimento saiu da tela da máquina.',
+        ]),
       ],
     ),
   ];
@@ -255,18 +305,91 @@ class _CartaoVersao extends StatelessWidget {
               ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
             ),
             const SizedBox(height: 14),
-            ...versao.novidades.map(
-              (item) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
+            for (final secao in versao.secoes)
+              if (secao.itens.isNotEmpty) _CartaoSecao(secao: secao),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bloco colorido com o título da categoria e a lista de mudanças.
+class _CartaoSecao extends StatelessWidget {
+  final SecaoNovidades secao;
+
+  const _CartaoSecao({required this.secao});
+
+  @override
+  Widget build(BuildContext context) {
+    final temaEscuro = Theme.of(context).brightness == Brightness.dark;
+    final cor = temaEscuro
+        ? Color.lerp(secao.categoria.cor, Colors.white, 0.45)!
+        : secao.categoria.cor;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cor.withValues(alpha: 0.30)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: cor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(secao.categoria.icone, size: 16, color: cor),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    secao.categoria.titulo,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: cor,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${secao.itens.length}',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: cor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (final item in secao.itens)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 7),
                       child: Icon(
-                        Icons.check_circle,
-                        size: 14,
-                        color: cores.primary,
+                        Icons.circle,
+                        size: 6,
+                        color: cor.withValues(alpha: 0.85),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -281,7 +404,6 @@ class _CartaoVersao extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -289,16 +411,44 @@ class _CartaoVersao extends StatelessWidget {
   }
 }
 
+/// Categorias usadas para agrupar as mudanças de cada versão.
+enum CategoriaNovidade {
+  implementado(
+    'Implementado',
+    Icons.rocket_launch_rounded,
+    Paleta.temaClaroSecundaria,
+  ),
+  arrumado('Arrumado', Icons.build_circle_outlined, Paleta.sucesso),
+  ajustado('Ajustado', Icons.tune_rounded, Paleta.pendente),
+  removido('Removido', Icons.delete_outline_rounded, Paleta.erro);
+
+  const CategoriaNovidade(this.titulo, this.icone, this.cor);
+
+  final String titulo;
+  final IconData icone;
+  final Color cor;
+}
+
+class SecaoNovidades {
+  final CategoriaNovidade categoria;
+  final List<String> itens;
+
+  const SecaoNovidades(this.categoria, this.itens);
+}
+
 class VersaoNotas {
   final String versao;
   final int build;
   final String data;
-  final List<String> novidades;
+  final List<SecaoNovidades> secoes;
 
   const VersaoNotas({
     required this.versao,
     required this.build,
     required this.data,
-    required this.novidades,
+    required this.secoes,
   });
+
+  /// Todas as mudanças da versão, na ordem das seções.
+  List<String> get novidades => [for (final secao in secoes) ...secao.itens];
 }

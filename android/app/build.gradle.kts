@@ -65,11 +65,11 @@ android {
                 // Sem chave própria (ex.: clone novo): usa debug temporariamente.
                 signingConfigs.getByName("debug")
             }
-            // O ML Kit (leitura de imagem) usa reflexão. Com o R8 ligado, o
-            // release quebra com NullPointerException em processImage. Mantenha
-            // desligado até validar as regras de keep em proguard-rules.pro.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // O ML Kit usa reflexão; as regras de keep ficam em
+            // proguard-rules.pro. Se a leitura de imagem falhar no release,
+            // confira essas regras antes de desligar o R8 novamente.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

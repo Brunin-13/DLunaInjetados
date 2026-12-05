@@ -453,11 +453,10 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
             ),
           ),
         ),
-        SizedBox(
-          height: 58,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
             children: [
               for (final tag in ['Todas', ...Observacao.tags])
                 Padding(
@@ -548,36 +547,44 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                               children: [
                                 Row(
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: corTag.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            _iconeTag(observacao.tag),
-                                            size: 15,
-                                            color: corTag,
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: corTag.withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
                                           ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            observacao.tag,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: corTag,
-
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                        ],
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              _iconeTag(observacao.tag),
+                                              size: 15,
+                                              color: corTag,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                              child: Text(
+                                                observacao.tag,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: corTag,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                     if (observacao.fixado) ...[
@@ -694,45 +701,45 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                                Row(
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 4,
+                                  runSpacing: 2,
                                   children: [
-                                    if (corPersonalizada != null) ...[
+                                    if (corPersonalizada != null)
                                       Container(
                                         width: 10,
                                         height: 10,
-                                        margin: const EdgeInsets.only(right: 6),
+                                        margin: const EdgeInsets.only(right: 2),
                                         decoration: BoxDecoration(
                                           color: corDestaque,
                                           shape: BoxShape.circle,
                                         ),
                                       ),
-                                    ],
                                     Icon(
                                       Icons.person_outline,
                                       size: 15,
                                       color: cores.onSurfaceVariant,
                                     ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        observacao.nomeUsuario.isEmpty
-                                            ? 'Sem nome'
-                                            : observacao.nomeUsuario,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: cores.onSurfaceVariant,
-                                            ),
-                                      ),
+                                    Text(
+                                      observacao.nomeUsuario.isEmpty
+                                          ? 'Sem nome'
+                                          : observacao.nomeUsuario,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: cores.onSurfaceVariant,
+                                          ),
                                     ),
                                     if (observacao.comentarios.isNotEmpty) ...[
+                                      const SizedBox(width: 4),
                                       Icon(
                                         Icons.chat_bubble_outline,
                                         size: 13,
                                         color: cores.onSurfaceVariant,
                                       ),
-                                      const SizedBox(width: 3),
+                                      const SizedBox(width: 2),
                                       Text(
                                         '${observacao.comentarios.length}',
                                         style: Theme.of(context)
@@ -742,7 +749,6 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                                               color: cores.onSurfaceVariant,
                                             ),
                                       ),
-                                      const SizedBox(width: 8),
                                     ],
                                     _BotaoVoto(
                                       icone: Icons.thumb_up_alt_outlined,
@@ -753,7 +759,6 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                                       onTap: () =>
                                           _votar(observacao, positivo: true),
                                     ),
-                                    const SizedBox(width: 4),
                                     _BotaoVoto(
                                       icone: Icons.thumb_down_alt_outlined,
                                       iconeSelecionado: Icons.thumb_down_alt,
@@ -763,7 +768,6 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
                                       onTap: () =>
                                           _votar(observacao, positivo: false),
                                     ),
-                                    const SizedBox(width: 8),
                                     Text(
                                       _formatarData(observacao.criadoEm),
                                       style: Theme.of(context)
@@ -1824,35 +1828,44 @@ class _BotaoVoto extends StatelessWidget {
       excludeSemantics: true,
       child: Tooltip(
         message: selecionado ? 'Remover: $dica' : dica,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            decoration: BoxDecoration(
-              color: selecionado
-                  ? cores.primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  selecionado ? (iconeSelecionado ?? icone) : icone,
-                  size: 15,
-                  color: cor,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '$total',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontWeight: selecionado ? FontWeight.w800 : FontWeight.w600,
+        child: ConstrainedBox(
+          // Área de toque mínima recomendada (48 dp), importante no uso com
+          // uma mão e no chão de fábrica.
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: selecionado
+                    ? cores.primary.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    selecionado ? (iconeSelecionado ?? icone) : icone,
+                    size: 18,
                     color: cor,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    '$total',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: selecionado
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                      color: cor,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

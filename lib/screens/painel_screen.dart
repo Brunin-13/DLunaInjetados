@@ -928,17 +928,18 @@ class _PainelScreenState extends State<PainelScreen>
         padding: const EdgeInsets.symmetric(vertical: 7),
         child: Row(
           children: [
-            SizedBox(
-              width: 130,
+            Expanded(
+              flex: 3,
               child: Text(
                 item.rotulo,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
+              flex: 4,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: LinearProgressIndicator(
@@ -952,15 +953,18 @@ class _PainelScreenState extends State<PainelScreen>
               ),
             ),
             const SizedBox(width: 8),
-            SizedBox(
-              width: 66,
-              child: Text(
-                _formatar(valor),
-                textAlign: TextAlign.end,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: temValor ? corStatus : Paleta.pendente,
-
-                  fontWeight: FontWeight.w600,
+            Expanded(
+              flex: 2,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  _formatar(valor),
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: temValor ? corStatus : Paleta.pendente,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),

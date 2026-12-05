@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/sync_service.dart';
+import 'diagnostico_sync_screen.dart';
 import 'patch_notes_screen.dart';
 
 class ConfiguracoesScreen extends StatefulWidget {
@@ -129,6 +130,23 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const PatchNotesScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.sync_rounded),
+                      title: const Text('Diagnóstico de sincronização'),
+                      subtitle: const Text(
+                        'Conexão, última sincronização, pendências e conflitos',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DiagnosticoSyncScreen(),
                         ),
                       ),
                     ),

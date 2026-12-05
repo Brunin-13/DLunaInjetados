@@ -18,6 +18,7 @@ import 'cadastro_injetora_screen.dart';
 import 'cadastro_modelo_screen.dart';
 import 'conflitos_screen.dart';
 import 'configuracoes_screen.dart';
+import 'diagnostico_sync_screen.dart';
 import 'painel_screen.dart';
 import 'matriz_screen.dart';
 import 'cadastro_registro_matriz_screen.dart';
@@ -644,6 +645,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               const Divider(height: 24),
               ListTile(
+                leading: const Icon(Icons.sync_rounded),
+                title: const Text('Diagnóstico de sincronização'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _abrirDiagnostico();
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.settings_rounded),
                 title: const Text('Configurações'),
                 shape: RoundedRectangleBorder(
@@ -682,6 +694,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (selecionada != null && mounted) _selecionarAba(selecionada);
+  }
+
+  Future<void> _abrirDiagnostico() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const DiagnosticoSyncScreen()),
+    );
   }
 
   Future<void> _abrirConfiguracoes() async {
@@ -998,219 +1017,238 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final usaMenuLateralFixo = larguraTela >= 900;
     final telaEstreita = larguraTela < 520;
 
-    return Scaffold(
-      appBar: AppBar(
-        centerTitle: false,
-        titleSpacing: 16,
-        // Barra de sincronização: aparece na AppBar enquanto os dados estão
-        // sendo processados e enviados para a nuvem.
-        bottom: _sincronizando
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(3),
-                child: LinearProgressIndicator(minHeight: 3),
-              )
-            : null,
-        title: Text(
-          _titulos[_indiceAtual],
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: _ChipStatusSync(
-              icone: _iconeStatusSync,
-              cor: _corStatusSync,
-              rotulo: _rotuloCurtoStatus,
-              compacto: telaEstreita,
-              onTap: _mostrarStatusSync,
-            ),
+    return PopScope(
+      // O botão/gesto de voltar do Android não fecha o app: leva para o
+      // Início. Na própria tela inicial, o evento é apenas consumido.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_indiceAtual != 0) _selecionarAba(0);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: false,
+          titleSpacing: 16,
+          // Barra de sincronização: aparece na AppBar enquanto os dados estão
+          // sendo processados e enviados para a nuvem.
+          bottom: _sincronizando
+              ? const PreferredSize(
+                  preferredSize: Size.fromHeight(3),
+                  child: LinearProgressIndicator(minHeight: 3),
+                )
+              : null,
+          title: Text(
+            _titulos[_indiceAtual],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Mais opções',
-            onSelected: (valor) {
-              if (valor == 'trocar_nome') _trocarNome();
-              if (valor == 'processar') _sincronizar();
-              if (valor == 'ver_conflitos') _verConflitos();
-              if (valor == 'configuracoes') _abrirConfiguracoes();
-              if (valor == 'ajuda') _abrirAjuda();
-              if (valor == 'sair') _sair();
-              if (valor == 'verificar_atualizacoes') {
-                _verificarAtualizacao(manual: true);
-              }
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'configuracoes',
-                child: ListTile(
-                  leading: Icon(Icons.settings_rounded),
-                  title: Text('Configurações'),
-                ),
-              ),
-              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                const PopupMenuItem(
-                  value: 'verificar_atualizacoes',
-                  child: ListTile(
-                    leading: Icon(Icons.system_update_alt_rounded),
-                    title: Text('Verificar atualizações'),
-                  ),
-                ),
-              const PopupMenuItem(
-                value: 'trocar_nome',
-                child: ListTile(
-                  leading: Icon(Icons.person_rounded),
-                  title: Text('Trocar nome'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'processar',
-                child: ListTile(
-                  leading: Icon(Icons.play_circle_outline_rounded),
-                  title: Text('Processar pendências'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'ver_conflitos',
-                child: ListTile(
-                  leading: Icon(Icons.sync_problem_rounded),
-                  title: Text('Ver conflitos de sincronização'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'ajuda',
-                child: ListTile(
-                  leading: Icon(Icons.help_outline_rounded),
-                  title: Text('Como usar o aplicativo'),
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'sair',
-                child: ListTile(
-                  leading: Icon(Icons.logout_rounded),
-                  title: Text('Sair da conta'),
-                ),
-              ),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: CircleAvatar(
-                radius: 15,
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Text(
-                  _nomeUsuario.isNotEmpty
-                      ? _nomeUsuario.substring(0, 1).toUpperCase()
-                      : 'U',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onPrimaryContainer,
-                  ),
-                ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: _ChipStatusSync(
+                icone: _iconeStatusSync,
+                cor: _corStatusSync,
+                rotulo: _rotuloCurtoStatus,
+                compacto: telaEstreita,
+                onTap: _mostrarStatusSync,
               ),
             ),
-          ),
-        ],
-      ),
-      body: Row(
-        children: [
-          if (usaMenuLateralFixo) ...[
-            SizedBox(
-              width: 256,
-              child: _MenuNavegacao(
-                selectedIndex: _indiceAtual,
-                titulos: _titulos,
-                icones: _icones,
-                compacto: true,
-                onDestinationSelected: _selecionarAba,
-                onAcaoRapida: _executarAcaoRapida,
-              ),
-            ),
-            const VerticalDivider(width: 1),
-          ],
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1240),
-                child: IndexedStack(
-                  index: _indiceAtual,
-                  children: [
-                    for (var i = 0; i < _telas.length; i++)
-                      _abasIniciadas.contains(i)
-                          ? _telas[i]
-                          : const SizedBox.shrink(),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: usaMenuLateralFixo
-          ? null
-          : NavigationBar(
-              selectedIndex: _indiceAtual <= 2 ? _indiceAtual : 3,
-              onDestinationSelected: (indice) {
-                if (indice == 3) {
-                  _abrirMais();
-                } else {
-                  _selecionarAba(indice);
+            PopupMenuButton<String>(
+              tooltip: 'Mais opções',
+              onSelected: (valor) {
+                if (valor == 'trocar_nome') _trocarNome();
+                if (valor == 'processar') _sincronizar();
+                if (valor == 'ver_conflitos') _verConflitos();
+                if (valor == 'configuracoes') _abrirConfiguracoes();
+                if (valor == 'diagnostico') _abrirDiagnostico();
+                if (valor == 'ajuda') _abrirAjuda();
+                if (valor == 'sair') _sair();
+                if (valor == 'verificar_atualizacoes') {
+                  _verificarAtualizacao(manual: true);
                 }
               },
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.space_dashboard_outlined),
-                  selectedIcon: Icon(Icons.space_dashboard_rounded),
-                  label: 'Início',
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'configuracoes',
+                  child: ListTile(
+                    leading: Icon(Icons.settings_rounded),
+                    title: Text('Configurações'),
+                  ),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.rule_outlined),
-                  selectedIcon: Icon(Icons.rule_rounded),
-                  label: 'Classificar',
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  const PopupMenuItem(
+                    value: 'verificar_atualizacoes',
+                    child: ListTile(
+                      leading: Icon(Icons.system_update_alt_rounded),
+                      title: Text('Verificar atualizações'),
+                    ),
+                  ),
+                const PopupMenuItem(
+                  value: 'trocar_nome',
+                  child: ListTile(
+                    leading: Icon(Icons.person_rounded),
+                    title: Text('Trocar nome'),
+                  ),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.precision_manufacturing_outlined),
-                  selectedIcon: Icon(Icons.precision_manufacturing_rounded),
-                  label: 'Máquinas',
+                const PopupMenuItem(
+                  value: 'processar',
+                  child: ListTile(
+                    leading: Icon(Icons.play_circle_outline_rounded),
+                    title: Text('Processar pendências'),
+                  ),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.more_horiz_rounded),
-                  label: 'Mais',
+                const PopupMenuItem(
+                  value: 'diagnostico',
+                  child: ListTile(
+                    leading: Icon(Icons.sync_rounded),
+                    title: Text('Diagnóstico de sincronização'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'ver_conflitos',
+                  child: ListTile(
+                    leading: Icon(Icons.sync_problem_rounded),
+                    title: Text('Ver conflitos de sincronização'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'ajuda',
+                  child: ListTile(
+                    leading: Icon(Icons.help_outline_rounded),
+                    title: Text('Como usar o aplicativo'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'sair',
+                  child: ListTile(
+                    leading: Icon(Icons.logout_rounded),
+                    title: Text('Sair da conta'),
+                  ),
                 ),
               ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: CircleAvatar(
+                  radius: 15,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.primaryContainer,
+                  child: Text(
+                    _nomeUsuario.isNotEmpty
+                        ? _nomeUsuario.substring(0, 1).toUpperCase()
+                        : 'U',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+              ),
             ),
-      floatingActionButton: _indiceAtual == 0
-          ? null
-          : _indiceAtual == 1
-          ? FloatingActionButton.extended(
-              onPressed: _abrirCadastroMatriz,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Classificar peça'),
-            )
-          : _indiceAtual == 2
-          ? FloatingActionButton.extended(
-              onPressed: _abrirCadastroInjetora,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Adicionar injetora'),
-            )
-          : _indiceAtual == 3
-          ? FloatingActionButton.extended(
-              onPressed: _abrirCadastroModelo,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Adicionar modelo'),
-            )
-          : _indiceAtual == 5
-          ? FloatingActionButton.extended(
-              onPressed: _abrirCadastroMaterial,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Adicionar material'),
-            )
-          : _indiceAtual == 7
-          ? FloatingActionButton.extended(
-              onPressed: () =>
-                  _observacoesKey.currentState?.abrirNovaObservacao(),
-              icon: const Icon(Icons.edit_note_rounded),
-              label: const Text('Nova observação'),
-            )
-          : null,
+          ],
+        ),
+        body: Row(
+          children: [
+            if (usaMenuLateralFixo) ...[
+              SizedBox(
+                width: 256,
+                child: _MenuNavegacao(
+                  selectedIndex: _indiceAtual,
+                  titulos: _titulos,
+                  icones: _icones,
+                  compacto: true,
+                  onDestinationSelected: _selecionarAba,
+                  onAcaoRapida: _executarAcaoRapida,
+                ),
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1240),
+                  child: IndexedStack(
+                    index: _indiceAtual,
+                    children: [
+                      for (var i = 0; i < _telas.length; i++)
+                        _abasIniciadas.contains(i)
+                            ? _telas[i]
+                            : const SizedBox.shrink(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: usaMenuLateralFixo
+            ? null
+            : NavigationBar(
+                selectedIndex: _indiceAtual <= 2 ? _indiceAtual : 3,
+                onDestinationSelected: (indice) {
+                  if (indice == 3) {
+                    _abrirMais();
+                  } else {
+                    _selecionarAba(indice);
+                  }
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.space_dashboard_outlined),
+                    selectedIcon: Icon(Icons.space_dashboard_rounded),
+                    label: 'Início',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.rule_outlined),
+                    selectedIcon: Icon(Icons.rule_rounded),
+                    label: 'Classificar',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.precision_manufacturing_outlined),
+                    selectedIcon: Icon(Icons.precision_manufacturing_rounded),
+                    label: 'Máquinas',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.more_horiz_rounded),
+                    label: 'Mais',
+                  ),
+                ],
+              ),
+        floatingActionButton: _indiceAtual == 0
+            ? null
+            : _indiceAtual == 1
+            ? FloatingActionButton.extended(
+                onPressed: _abrirCadastroMatriz,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Classificar peça'),
+              )
+            : _indiceAtual == 2
+            ? FloatingActionButton.extended(
+                onPressed: _abrirCadastroInjetora,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Adicionar injetora'),
+              )
+            : _indiceAtual == 3
+            ? FloatingActionButton.extended(
+                onPressed: _abrirCadastroModelo,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Adicionar modelo'),
+              )
+            : _indiceAtual == 5
+            ? FloatingActionButton.extended(
+                onPressed: _abrirCadastroMaterial,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Adicionar material'),
+              )
+            : _indiceAtual == 7
+            ? FloatingActionButton.extended(
+                onPressed: () =>
+                    _observacoesKey.currentState?.abrirNovaObservacao(),
+                icon: const Icon(Icons.edit_note_rounded),
+                label: const Text('Nova observação'),
+              )
+            : null,
+      ),
     );
   }
 

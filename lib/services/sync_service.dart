@@ -67,6 +67,43 @@ class SyncService {
   /// As telas abertas escutam este aviso e recarregam a lista na hora.
   static final ValueNotifier<int> revisaoDados = ValueNotifier<int>(0);
 
+  /// Última sincronização concluída com sucesso, se já houve alguma.
+  Future<DateTime?> ultimaSincronizacao() async {
+    final valor = await DbService.instance.lerConfiguracao(_chaveUltimoSync);
+    final milissegundos = int.tryParse(valor ?? '');
+    if (milissegundos == null || milissegundos <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(milissegundos);
+  }
+
+  /// Quantidade de registros locais aguardando envio para a nuvem.
+  Future<int> contarPendencias() async {
+    final db = await DbService.instance.database;
+    var total = 0;
+    for (final tabela in _tabelasSincronizaveis) {
+      final linhas = await db.rawQuery(
+        'SELECT COUNT(*) AS total FROM $tabela '
+        'WHERE sincronizado = 0 OR deletado_em IS NOT NULL',
+      );
+      total += (linhas.first['total'] as num?)?.toInt() ?? 0;
+    }
+    // O histórico usa outra regra: exclusões não são enviadas.
+    final historico = await db.rawQuery(
+      'SELECT COUNT(*) AS total FROM historico '
+      'WHERE sincronizado = 0 AND deletado_em IS NULL',
+    );
+    total += (historico.first['total'] as num?)?.toInt() ?? 0;
+    return total;
+  }
+
+  /// Quantidade de conflitos de sincronização aguardando decisão.
+  Future<int> contarConflitos() async {
+    final db = await DbService.instance.database;
+    final linhas = await db.rawQuery(
+      'SELECT COUNT(*) AS total FROM conflitos WHERE deletado_em IS NULL',
+    );
+    return (linhas.first['total'] as num?)?.toInt() ?? 0;
+  }
+
   bool _alterouDadosLocais = false;
 
   // Chave usada na tabela configuracao para guardar o último sync.

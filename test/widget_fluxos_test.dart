@@ -76,15 +76,20 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> abrirTela(WidgetTester tester, Widget tela) async {
+  Future<void> abrirTela(
+    WidgetTester tester,
+    Widget tela, {
+    double escalaTexto = 1,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(500, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         home: MediaQuery(
-          data: const MediaQueryData(
-            size: Size(500, 1000),
+          data: MediaQueryData(
+            size: const Size(500, 1000),
             disableAnimations: true,
+            textScaler: TextScaler.linear(escalaTexto),
           ),
           child: Scaffold(body: tela),
         ),
@@ -127,5 +132,12 @@ void main() {
 
     expect(find.byIcon(Icons.thumb_up_alt_outlined), findsOneWidget);
     expect(find.byIcon(Icons.thumb_down_alt), findsOneWidget);
+  });
+
+  testWidgets('anotações continuam legíveis com fonte grande', (tester) async {
+    await abrirTela(tester, const ObservacoesScreen(), escalaTexto: 2);
+
+    expect(find.text('Conferir bico da matriz'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
