@@ -1,7 +1,7 @@
 name: producao_calcados
 description: App de controle de produção para fábrica de calçados com injetoras.
 publish_to: 'none'
-version: 1.9.0+25
+version: 1.9.1+26
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
@@ -26,6 +26,7 @@ dependencies:
   device_info_plus: ^13.3.0
   image: ^4.13.1
   flutter_secure_storage: ^11.2.0
+  url_launcher: ^6.3.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

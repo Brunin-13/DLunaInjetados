@@ -18,6 +18,7 @@ import 'cadastro_injetora_screen.dart';
 import 'cadastro_modelo_screen.dart';
 import 'conflitos_screen.dart';
 import 'configuracoes_screen.dart';
+import 'atualizacoes_screen.dart';
 import 'diagnostico_sync_screen.dart';
 import 'painel_screen.dart';
 import 'matriz_screen.dart';
@@ -703,6 +704,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _abrirAtualizacoes() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const AtualizacoesScreen()),
+    );
+  }
+
   Future<void> _abrirConfiguracoes() async {
     await Navigator.push<void>(
       context,
@@ -1064,7 +1072,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (valor == 'ajuda') _abrirAjuda();
                 if (valor == 'sair') _sair();
                 if (valor == 'verificar_atualizacoes') {
-                  _verificarAtualizacao(manual: true);
+                  _abrirAtualizacoes();
                 }
               },
               itemBuilder: (context) => [

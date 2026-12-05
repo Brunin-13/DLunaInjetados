@@ -12,6 +12,27 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.1',
+      build: 26,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Nova tela Atualizações, com a versão instalada, a versão publicada, '
+              'as notas e o botão "Baixar e instalar".',
+          'Atalho para abrir a página da release no navegador e baixar o APK '
+              'manualmente.',
+          'Configurações agora tem a entrada Atualizações, além do menu '
+              '"Verificar atualizações".',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'A verificação mostra mensagens claras quando falta internet, quando '
+              'demora demais ou quando ainda não há versão publicada.',
+          'O botão "Verificar atualizações" agora abre a tela de Atualizações em '
+              'vez de apenas um aviso.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.0',
       build: 25,
       data: '05/12/2026',

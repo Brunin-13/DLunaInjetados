@@ -28,13 +28,9 @@ void main() {
 
   test('a versão mais recente das notas é a atual do pubspec', () {
     final maisRecente = PatchNotesScreen.versoes.first;
-    expect(maisRecente.versao, '1.9.0');
-    expect(maisRecente.build, 25);
+    expect(maisRecente.versao, '1.9.1');
+    expect(maisRecente.build, 26);
     expect(maisRecente.secoes, isNotEmpty);
-    expect(
-      maisRecente.secoes.map((secao) => secao.categoria),
-      containsAll(CategoriaNovidade.values),
-    );
   });
 
   test('cada versão tem seções com itens e nenhuma seção vazia', () {

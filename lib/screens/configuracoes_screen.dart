@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/sync_service.dart';
+import 'atualizacoes_screen.dart';
 import 'diagnostico_sync_screen.dart';
 import 'patch_notes_screen.dart';
 
@@ -117,6 +118,23 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                       ),
                       value: _modoEscuro,
                       onChanged: _salvandoTema ? null : _alterarTema,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.system_update_rounded),
+                      title: const Text('Atualizações'),
+                      subtitle: const Text(
+                        'Verificar e instalar a versão mais recente',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AtualizacoesScreen(),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

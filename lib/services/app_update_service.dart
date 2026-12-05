@@ -20,6 +20,11 @@ class AppUpdateService {
   static const _downloadTimeout = Duration(minutes: 5);
   static const _requestTimeout = Duration(seconds: 30);
 
+  Uri get releasePageUrl => Uri.https(
+    'github.com',
+    '/$_githubOwner/$_githubRepository/releases/latest',
+  );
+
   Uri _releaseAssetUrl(String assetName) {
     final escapedAssetName = assetName
         .split('/')

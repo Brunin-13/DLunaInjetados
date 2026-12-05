@@ -1,8 +1,8 @@
 {
-  "version": "1.9.0",
-  "build_number": 25,
+  "version": "1.9.1",
+  "build_number": 26,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Cada voto agora é identificado pela conta (id do Supabase) e os totais são recalculados no aparelho e no servidor, corrigindo contagens antigas. A tela avisa e permite definir o nome quando ele está vazio. Novo Diagnóstico de sincronização em Configurações, com conexão, conta, última sincronização, pendências e conflitos. A aba Aquecimento voltou às injetoras e o botão voltar do celular leva ao Início em vez de fechar o app. Botões de voto maiores, textos e gráficos adaptados a fontes grandes, datas e diálogos em português do Brasil, permissões de câmera/fotos no iOS e leitores de tela descrevendo votos e gráficos. APK menor com R8, release assinado com chave própria e publicação automática pelo GitHub Actions."
+  "release_notes": "Nova tela de Atualizações, com a versão instalada, a versão publicada, as notas e o botão Baixar e instalar. Atalho para abrir a página da release no navegador e baixar o APK manualmente. Mensagens claras quando falta internet, quando a verificação demora ou quando ainda não há versão publicada. A entrada Atualizações também está em Configurações."
 }
