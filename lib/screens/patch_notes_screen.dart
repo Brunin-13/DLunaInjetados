@@ -12,6 +12,20 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.5',
+      build: 32,
+      data: '05/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Toque na foto da configuração para abrir em tela cheia, com zoom '
+              'por dois dedos, e conferir a tabela enquanto revisa o texto.',
+          'Antes de salvar, o app avisa quais numerações ficaram faltando na '
+              'sequência (por exemplo, 35, 37, 38 e 39) e deixa corrigir ou '
+              'salvar mesmo assim.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.4',
       build: 31,
       data: '05/12/2026',

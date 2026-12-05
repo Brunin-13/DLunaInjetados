@@ -11,6 +11,7 @@ import '../services/db_service.dart';
 import '../services/importar_configuracao_imagem.dart';
 import '../services/sync_service.dart';
 import '../utils/configuracao_geral_campos.dart';
+import '../utils/numeracoes_faltando.dart';
 import '../widgets/seletor_opcao.dart';
 
 class ImportarConfiguracaoScreen extends StatefulWidget {
@@ -267,6 +268,15 @@ class _ImportarConfiguracaoScreenState
     ).showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
+  void _abrirImagemAmpliada() {
+    final bytes = _imagemBytes;
+    if (bytes == null) return;
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => _FotoAmpliadaScreen(imagem: bytes)),
+    );
+  }
+
   Future<void> _salvar() async {
     final nomeModelo = _nomeModeloController.text.trim();
     final injetoraId = _injetoraId;
@@ -326,32 +336,74 @@ class _ImportarConfiguracaoScreenState
       return;
     }
 
+    final faltando = numeracoesFaltando(
+      dosagens.map((dosagem) => dosagem.numeracao),
+    );
     final confirmar = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirmar importação'),
-        content: Text(
-          modeloId == null
-              ? 'O modelo será criado. Numerações, dosagens, fluxo e pressão '
-                    'serão adicionados somente quando estiverem faltando; '
-                    'valores já cadastrados para esta injetora não serão '
-                    'alterados.'
-              : 'As dosagens serão salvas no modelo já cadastrado. '
-                    'Numerações, dosagens, fluxo e pressão serão adicionados '
-                    'somente quando estiverem faltando; valores já '
-                    'cadastrados para esta injetora não serão alterados.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Revisar'),
+      builder: (context) {
+        final cores = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: const Text('Confirmar importação'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                modeloId == null
+                    ? 'O modelo será criado. Numerações, dosagens, fluxo e '
+                          'pressão serão adicionados somente quando estiverem '
+                          'faltando; valores já cadastrados para esta injetora '
+                          'não serão alterados.'
+                    : 'As dosagens serão salvas no modelo já cadastrado. '
+                          'Numerações, dosagens, fluxo e pressão serão '
+                          'adicionados somente quando estiverem faltando; '
+                          'valores já cadastrados para esta injetora não serão '
+                          'alterados.',
+              ),
+              if (faltando.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: cores.errorContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: cores.onErrorContainer,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Não apareceram as numerações '
+                          '${faltando.join(', ')}. Confira o texto '
+                          'reconhecido antes de salvar.',
+                          style: TextStyle(color: cores.onErrorContainer),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(faltando.isEmpty ? 'Revisar' : 'Corrigir'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(faltando.isEmpty ? 'Confirmar' : 'Salvar mesmo'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmar != true || !mounted) return;
 
@@ -450,12 +502,52 @@ class _ImportarConfiguracaoScreenState
             ),
             if (_imagemBytes != null) ...[
               const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(
-                  _imagemBytes!,
-                  height: 220,
-                  fit: BoxFit.contain,
+              GestureDetector(
+                onTap: _abrirImagemAmpliada,
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        _imagemBytes!,
+                        height: 220,
+                        width: double.infinity,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.zoom_in_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Toque para ampliar',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -713,5 +805,47 @@ class _LinhaDosagemEditavel {
   void dispose() {
     numeracao.dispose();
     dosagem.dispose();
+  }
+}
+
+/// Foto em tela cheia, com zoom por dois dedos, para conferir a tabela
+/// enquanto revisa o texto reconhecido.
+class _FotoAmpliadaScreen extends StatelessWidget {
+  final Uint8List imagem;
+
+  const _FotoAmpliadaScreen({required this.imagem});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('Foto da configuração'),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: InteractiveViewer(
+                minScale: 1,
+                maxScale: 6,
+                boundaryMargin: const EdgeInsets.all(48),
+                child: Center(child: Image.memory(imagem)),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                'Use dois dedos para ampliar e arraste para mover.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

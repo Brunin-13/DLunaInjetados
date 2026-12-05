@@ -1,8 +1,8 @@
 {
-  "version": "1.9.2.4",
-  "build_number": 31,
+  "version": "1.9.2.5",
+  "build_number": 32,
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Download da atualização em 4 partes ao mesmo tempo, com retomada automática. Leitura de configuração por imagem muito mais completa: foto ampliada, realce, preto e branco, limiar por região, várias orientações e correção de inclinação, juntando o que cada tentativa conseguiu ler. O app não usa mais códigos esquisitos do OCR como modelo ou dosagem e avisa quando a leitura fica fraca."
+  "release_notes": "Toque na foto da configuração para abrir em tela cheia e ampliar com dois dedos. Antes de salvar, o app avisa quais numerações ficaram faltando na sequência e permite corrigir ou salvar mesmo assim."
 }
