@@ -4,5 +4,5 @@
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Corrige o aviso de aplicativo não respondendo ao ler a foto: o tratamento da imagem agora roda em segundo plano, sem travar a tela. A leitura também ficou mais leve, testando tratamentos extras só quando a primeira tentativa reconhece pouca coisa."
+  "release_notes": "Adiciona o botão para colocar o peso do calçado na tela da injetora (Mais → Injetora → Modelo) e o código de acesso da fábrica, pedido depois do login."
 }
