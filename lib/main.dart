@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'config/supabase_config.dart';
 import 'services/acesso_fabrica.dart';
-import 'services/config_fabrica.dart';
 import 'services/db_service.dart';
 import 'services/tema_app.dart';
 import 'screens/login_screen.dart';
@@ -31,13 +31,7 @@ void main() async {
 }
 
 Future<void> _iniciarSupabase() async {
-  // A fábrica padrão vem compilada no app; quem criou a própria empresa tem
-  // outra URL/chave guardada no cofre do aparelho.
-  await ConfigFabrica.carregar();
-  await Supabase.initialize(
-    url: ConfigFabrica.url,
-    publishableKey: ConfigFabrica.chave,
-  );
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
   // Não faz signOut automático: mantém a sessão de login aberta entre reinicializações.
 }
 
@@ -91,13 +85,7 @@ class ProducaoCalcadosApp extends StatelessWidget {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: ValueListenableBuilder<int>(
-            valueListenable: ConfigFabrica.geracao,
-            builder: (context, geracao, _) => AppRouter(
-              key: ValueKey('app-router-$geracao'),
-              onThemeChanged: alterarModoEscuro,
-            ),
-          ),
+          home: const AppRouter(onThemeChanged: alterarModoEscuro),
           debugShowCheckedModeBanner: false,
         );
       },

@@ -259,7 +259,7 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - Para projetos existentes, execute `supabase/migrations/20261201_materiais_aquecimento_modelo.sql`. Ela cria o catálogo de materiais e migra os aquecimentos antigos por numeração para o nível de injetora + modelo.
 - Execute `supabase/migrations/20261204_observacoes_votos.sql` e `supabase/migrations/20261205_observacoes_votos_usuarios.sql` para habilitar a votação 👍👎 das Anotações. A segunda migração guarda o voto de cada pessoa e evita votos repetidos.
 - Execute `supabase/migrations/20261207_perfis_nomes.sql` para criar a tabela `perfis` (nome de exibição de cada conta), o gatilho que cria o perfil no cadastro e o preenchimento das contas existentes com o prefixo do e-mail.
-- Execute **obrigatoriamente** `supabase/migrations/20261208_fabrica_acesso.sql`. Ela cria a fábrica com o **ID de acesso**, a tabela de membros e troca as policies: só quem entrou com o ID lê e grava. A partir dela o acesso **anônimo é revogado** — não rode mais a `20261130_restore_anon_sync.sql`.
+- Execute **obrigatoriamente** `supabase/migrations/20261208_fabrica_acesso.sql`. Ela cria o **código de acesso da fábrica**, a tabela de membros e troca as policies: só quem entrou com o código lê e grava. A partir dela o acesso **anônimo é revogado** — não rode mais a `20261130_restore_anon_sync.sql`.
 
 #### 3. Identificação dos operadores
 - No cadastro, o campo **Seu nome** define como a pessoa aparece nas anotações, votos e registros. O e-mail serve só para entrar.
@@ -275,30 +275,24 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - O app busca o nome em `perfis` ao entrar e ao abrir; se a conta não tiver nome, mostra o aviso **Falta o seu nome** com a opção de criar na hora.
 - A chave publicável do Supabase não é um segredo — ela fica dentro do APK. Por isso a proteção de verdade fica no banco: sem ser **membro** da fábrica (migration `20261208_fabrica_acesso.sql`), a chave sozinha não lê nem grava nada.
 
-#### 4. ID da fábrica (acesso)
-- Depois do login, o app pede o **ID da fábrica**. Sem ele a conta não vira membro e o banco não libera dados.
-- O ID é gerado pela migration e fica na tabela `fabricas`. Para ver:
+#### 4. Código da fábrica (acesso)
+- Depois do login, o app pede o **código da fábrica**. Sem ele a conta não vira membro e o banco não libera dados.
+- O código é gerado pela migration e fica na tabela `acesso_fabrica`. Para ver:
   ```sql
-  SELECT nome, codigo FROM public.fabricas;
+  SELECT codigo FROM public.acesso_fabrica;
   ```
-- Para trocar por um ID seu (ex.: `Dluna242006$`):
+- Para trocar por um código seu (ex.: `Dluna242006$`):
   ```sql
-  UPDATE public.fabricas SET codigo = 'Dluna242006$';
+  UPDATE public.acesso_fabrica SET codigo = 'Dluna242006$';
   ```
-- A **primeira pessoa** que entrar com o ID vira `admin`; as demais entram como `operador`.
+- Quem já entrou continua dentro; o código novo vale para as próximas contas.
 - Para remover alguém da fábrica:
   ```sql
   DELETE FROM public.membros WHERE user_id = '<id-da-pessoa>';
   ```
-- Quem baixar o app e não tiver o ID pode tocar em **Criar minha própria empresa**: informa a URL e a chave do Supabase dele, e o app mostra o SQL de instalação completo (gerado de `assets/sql/instalacao.sql`). Os dados das duas empresas nunca se misturam.
-- Ao gerar o SQL de instalação depois de mudar o schema, rode:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts\gerar-sql-instalacao.ps1
-  ```
 
 #### 5. Configurar o app
-- O arquivo `lib/config/supabase_config.dart` é versionado e contém a URL e a chave publicável da **fábrica original** (a que já vem pré-configurada no APK).
-- Quem cria a própria empresa não altera esse arquivo: a URL e a chave ficam guardadas no cofre do aparelho (`lib/services/config_fabrica.dart`).
+- O arquivo `lib/config/supabase_config.dart` é versionado e contém a URL e a chave publicável da fábrica.
 - A chave publicável é usada no app cliente; nunca use nem inclua a chave `service_role` no aplicativo.
 - O arquivo `lib/config/supabase_config.example.dart` serve de referência para outros projetos.
 
@@ -317,13 +311,9 @@ flutter build apk --debug
 ### Estrutura de arquivos relacionados
 ```
 supabase/schema.sql          # SQL para criar tabelas no Supabase
-supabase/migrations/20261208_fabrica_acesso.sql  # ID da fábrica + RLS por membro
-assets/sql/instalacao.sql    # SQL completo mostrado no app (gerado pelo script)
-scripts/gerar-sql-instalacao.ps1  # Regenera assets/sql/instalacao.sql
-lib/services/config_fabrica.dart  # URL/chave do Supabase usado neste aparelho
+supabase/migrations/20261208_fabrica_acesso.sql  # código da fábrica + RLS por membro
 lib/services/acesso_fabrica.dart  # Entrar na fábrica e checar membro
-lib/screens/entrar_fabrica_screen.dart     # Tela do ID da fábrica
-lib/screens/configurar_empresa_screen.dart # Criar empresa própria + SQL
+lib/screens/entrar_fabrica_screen.dart     # Tela do código da fábrica
 lib/config/supabase_config.dart   # URL e chave publicável do Supabase (versionado)
 lib/config/supabase_config.example.dart  # Exemplo com placeholders
 lib/services/db_service.dart   # Banco local SQLite com soft delete e sincronizado

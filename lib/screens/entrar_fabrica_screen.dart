@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/acesso_fabrica.dart';
-import 'configurar_empresa_screen.dart';
 
-/// Porta de entrada: depois do login a pessoa informa o ID da fábrica.
+/// Porta de entrada: depois do login a pessoa digita o código da fábrica.
 ///
-/// Sem o ID correto o banco não libera nenhum dado (RLS), então esta tela é
-/// só a parte visível da trava.
+/// Sem o código correto o banco não libera nenhum dado (RLS), então esta tela
+/// é só a parte visível da trava.
 class EntrarFabricaScreen extends StatefulWidget {
   final VoidCallback onEntrou;
 
@@ -30,7 +29,7 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
   Future<void> _entrar() async {
     final codigo = _codigoController.text.trim();
     if (codigo.isEmpty) {
-      setState(() => _erro = 'Digite o ID da fábrica.');
+      setState(() => _erro = 'Digite o código da fábrica.');
       return;
     }
     setState(() {
@@ -38,12 +37,9 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
       _erro = null;
     });
     try {
-      final info = await AcessoFabrica.entrar(codigo);
+      await AcessoFabrica.entrar(codigo);
       if (!mounted) return;
       setState(() => _ocupado = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Bem-vindo à ${info.nome}.')),
-      );
       widget.onEntrou();
     } on AcessoFabricaException catch (e) {
       if (!mounted) return;
@@ -57,16 +53,6 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
         _erro = 'Não foi possível entrar: $e';
         _ocupado = false;
       });
-    }
-  }
-
-  Future<void> _criarEmpresa() async {
-    final conectou = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => const ConfigurarEmpresaScreen()),
-    );
-    if (conectou == true) {
-      widget.onEntrou();
     }
   }
 
@@ -144,15 +130,15 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
                       ),
                       const SizedBox(height: 18),
                       Text(
-                        'ID da fábrica',
+                        'Código da fábrica',
                         style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(fontWeight: FontWeight.w800),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Digite o ID que a sua fábrica usa para liberar os '
-                        'dados. Exemplo: Dluna242006\$',
+                        'Digite o código da fábrica para liberar os dados. '
+                        'Peça para quem administra.',
                         style: TextStyle(color: cores.onSurfaceVariant),
                         textAlign: TextAlign.center,
                       ),
@@ -165,8 +151,8 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
                         enableSuggestions: false,
                         onSubmitted: (_) => _ocupado ? null : _entrar(),
                         decoration: const InputDecoration(
-                          labelText: 'ID da fábrica',
-                          prefixIcon: Icon(Icons.badge_outlined),
+                          labelText: 'Código da fábrica',
+                          prefixIcon: Icon(Icons.lock_outline_rounded),
                         ),
                       ),
                       if (_erro != null) ...[
@@ -212,7 +198,7 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Text('Entrar na fábrica'),
+                              : const Text('Entrar'),
                         ),
                       ),
                       if (email.isNotEmpty) ...[
@@ -223,25 +209,6 @@ class _EntrarFabricaScreenState extends State<EntrarFabricaScreen> {
                               ?.copyWith(color: cores.onSurfaceVariant),
                         ),
                       ],
-                      const SizedBox(height: 12),
-                      const Divider(),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Não tem vínculo com esta fábrica?',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cores.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 46,
-                        child: OutlinedButton.icon(
-                          onPressed: _ocupado ? null : _criarEmpresa,
-                          icon: const Icon(Icons.add_business_outlined),
-                          label: const Text('Criar minha própria empresa'),
-                        ),
-                      ),
                       const SizedBox(height: 4),
                       TextButton.icon(
                         onPressed: _ocupado ? null : _sairDaConta,
