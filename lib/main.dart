@@ -2,11 +2,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'config/supabase_config.dart';
+import 'services/acesso_fabrica.dart';
+import 'services/config_fabrica.dart';
 import 'services/db_service.dart';
 import 'services/tema_app.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/entrar_fabrica_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +31,13 @@ void main() async {
 }
 
 Future<void> _iniciarSupabase() async {
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
+  // A fábrica padrão vem compilada no app; quem criou a própria empresa tem
+  // outra URL/chave guardada no cofre do aparelho.
+  await ConfigFabrica.carregar();
+  await Supabase.initialize(
+    url: ConfigFabrica.url,
+    publishableKey: ConfigFabrica.chave,
+  );
   // Não faz signOut automático: mantém a sessão de login aberta entre reinicializações.
 }
 
@@ -83,7 +91,13 @@ class ProducaoCalcadosApp extends StatelessWidget {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: const AppRouter(onThemeChanged: alterarModoEscuro),
+          home: ValueListenableBuilder<int>(
+            valueListenable: ConfigFabrica.geracao,
+            builder: (context, geracao, _) => AppRouter(
+              key: ValueKey('app-router-$geracao'),
+              onThemeChanged: alterarModoEscuro,
+            ),
+          ),
           debugShowCheckedModeBanner: false,
         );
       },
@@ -365,15 +379,51 @@ class AppRouter extends StatefulWidget {
 
 class _AppRouterState extends State<AppRouter> {
   StreamSubscription<AuthState>? _assinaturaAuth;
+  bool _verificando = true;
+  bool _temAcesso = false;
 
   @override
   void initState() {
     super.initState();
     // Reconstrói a rota sempre que o usuário entra ou sai da conta.
     _assinaturaAuth = Supabase.instance.client.auth.onAuthStateChange.listen((
-      _,
+      estado,
     ) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      if (estado.event == AuthChangeEvent.signedIn ||
+          estado.event == AuthChangeEvent.initialSession) {
+        _verificarAcesso();
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _verificarAcesso());
+  }
+
+  /// Pergunta ao banco se a conta logada é membro da fábrica.
+  Future<void> _verificarAcesso() async {
+    if (Supabase.instance.client.auth.currentSession == null) {
+      if (mounted) {
+        setState(() {
+          _temAcesso = false;
+          _verificando = false;
+        });
+      }
+      return;
+    }
+    if (!_verificando && mounted) setState(() => _verificando = true);
+    final acesso = await AcessoFabrica.souMembro();
+    if (!mounted) return;
+    setState(() {
+      _temAcesso = acesso;
+      _verificando = false;
+    });
+  }
+
+  void _marcarAcesso() {
+    if (!mounted) return;
+    setState(() {
+      _temAcesso = true;
+      _verificando = false;
     });
   }
 
@@ -389,6 +439,33 @@ class _AppRouterState extends State<AppRouter> {
     if (sessao == null) {
       return const LoginScreen();
     }
+    if (_verificando) {
+      return const _CarregandoAcesso();
+    }
+    if (!_temAcesso) {
+      return EntrarFabricaScreen(onEntrou: _marcarAcesso);
+    }
     return HomeScreen(onThemeChanged: widget.onThemeChanged);
+  }
+}
+
+/// Tela curta enquanto o app confere se a conta tem acesso à fábrica.
+class _CarregandoAcesso extends StatelessWidget {
+  const _CarregandoAcesso();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Verificando acesso...'),
+          ],
+        ),
+      ),
+    );
   }
 }

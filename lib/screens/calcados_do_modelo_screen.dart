@@ -566,6 +566,11 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
+                      tooltip: 'Colocar peso do calçado',
+                      icon: const Icon(Icons.scale_outlined),
+                      onPressed: () => _editarPeso(calcado),
+                    ),
+                    IconButton(
                       tooltip: 'Editar parâmetros',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () => _editarParametro(calcado),

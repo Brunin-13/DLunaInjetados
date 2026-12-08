@@ -2385,6 +2385,37 @@ class DbService {
     return await db.delete('historico');
   }
 
+  /// Apaga os dados das tabelas sincronizadas, mantendo as preferências do
+  /// aparelho (`configuracao`: tema, nome do usuário, credenciais). Usado ao
+  /// trocar de fábrica/projeto Supabase para não misturar as bases.
+  Future<void> limparDadosDeFabrica() async {
+    final db = await database;
+    const tabelas = [
+      'injetoras',
+      'modelos_sapato',
+      'calcados',
+      'injetora_modelos',
+      'parametros',
+      'matriz_qualidade',
+      'matrizes',
+      'materiais',
+      'aquecimentos_modelo',
+      'configuracoes_injecao',
+      'configuracao_geral',
+      'observacoes',
+      'categorias_material',
+      'subcategorias_material',
+      'materias_disponiveis',
+      'historico',
+      'conflitos',
+    ];
+    await db.transaction((txn) async {
+      for (final tabela in tabelas) {
+        await txn.delete(tabela);
+      }
+    });
+  }
+
   // ---------- OBSERVAÇÕES ----------
   void _validarObservacao(Observacao observacao) {
     if (observacao.texto.trim().isEmpty) {
