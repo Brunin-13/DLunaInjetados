@@ -47,7 +47,7 @@ class _MatrizScreenState extends State<MatrizScreen>
         SELECT r.*, i.nome AS injetora_nome,
                m.nome AS modelo_nome, c.numeracao AS numeracao
         FROM matriz_qualidade r
-        JOIN injetoras i ON i.id = r.injetora_id
+        LEFT JOIN injetoras i ON i.id = r.injetora_id
         JOIN modelos_sapato m ON m.id = r.modelo_id
         JOIN calcados c ON c.id = r.calcado_id
         WHERE r.deletado_em IS NULL
@@ -106,14 +106,18 @@ class _MatrizScreenState extends State<MatrizScreen>
     resultado.sort((a, b) {
       final primeiro = a.principal;
       final segundo = b.principal;
-      final comparacaoInjetora = (primeiro['injetora_nome'] as String)
-          .toLowerCase()
-          .compareTo((segundo['injetora_nome'] as String).toLowerCase());
+      final comparacaoInjetora =
+          (primeiro['injetora_nome']?.toString() ?? 'Sem máquina')
+              .toLowerCase()
+              .compareTo(
+                (segundo['injetora_nome']?.toString() ?? 'Sem máquina')
+                    .toLowerCase(),
+              );
       if (comparacaoInjetora != 0) return comparacaoInjetora;
 
-      final comparacaoModelo = (primeiro['modelo_nome'] as String)
+      final comparacaoModelo = (primeiro['modelo_nome']?.toString() ?? '')
           .toLowerCase()
-          .compareTo((segundo['modelo_nome'] as String).toLowerCase());
+          .compareTo((segundo['modelo_nome']?.toString() ?? '').toLowerCase());
       if (comparacaoModelo != 0) return comparacaoModelo;
 
       return compararNumeracaoMatriz(
@@ -458,8 +462,8 @@ class _MatrizScreenState extends State<MatrizScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${principal['injetora_nome']} · '
-                                  '${principal['modelo_nome']}',
+                                  '${principal['injetora_nome'] ?? 'Sem máquina'}'
+                                  ' · ${principal['modelo_nome']}',
                                   style: Theme.of(context).textTheme.titleMedium
                                       ?.copyWith(fontWeight: FontWeight.w600),
                                 ),

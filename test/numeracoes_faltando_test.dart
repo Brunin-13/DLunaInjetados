@@ -2,8 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:producao_calcados/utils/numeracoes_faltando.dart';
 
 void main() {
-  test('aponta as numerações que faltam na sequência', () {
-    expect(numeracoesFaltando(['33', '34', '36', '40']), [35, 37, 38, 39]);
+  test('aponta a numeração que falta no meio de uma sequência regular', () {
+    expect(numeracoesFaltando(['33', '34', '35', '37', '38']), [36]);
+    expect(numeracoesFaltando(['33', '34', '36', '37', '38']), [35]);
   });
 
   test('não aponta nada quando a sequência está completa', () {
@@ -12,6 +13,12 @@ void main() {
 
   test('respeita tabelas só de números pares', () {
     expect(numeracoesFaltando(['34', '36', '38', '40']), isEmpty);
+  });
+
+  test('não inventa numeração quando a sequência é irregular', () {
+    // Antes o MDC das diferenças virava 2 e acusava "38" numa grade 34, 36, 40.
+    expect(numeracoesFaltando(['34', '36', '40']), isEmpty);
+    expect(numeracoesFaltando(['33', '34', '36', '40']), isEmpty);
   });
 
   test('considera R1 como a mesma numeração', () {

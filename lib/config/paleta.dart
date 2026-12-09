@@ -23,6 +23,7 @@ class Paleta {
   static const Color fluxo = Color(0xFF2E7D32);
   static const Color pressao = Color(0xFF1F6FEB);
   static const Color tempoCiclo = Color(0xFF6A1B9A);
+  static const Color peso = Color(0xFF00897B);
 
   // --- Status ---
   static const Color sucesso = Color(0xFF2E7D32);

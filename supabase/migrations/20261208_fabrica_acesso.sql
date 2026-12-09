@@ -151,6 +151,10 @@ REVOKE EXECUTE ON FUNCTION public.sair_fabrica() FROM anon, public;
 -- 3. RLS das tabelas de dados: só membros
 -- ---------------------------------------------------------------------------
 
+-- Necessário para o papel autenticado enxergar as tabelas do schema. É
+-- idempotente e garante o acesso mesmo se a migration antiga não rodou.
+GRANT USAGE ON SCHEMA public TO authenticated;
+
 DO $$
 DECLARE
     tabela text;

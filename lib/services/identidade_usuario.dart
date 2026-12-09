@@ -12,21 +12,44 @@ class IdentidadeUsuario {
   IdentidadeUsuario._();
 
   static const _chaveIdLocal = 'id_usuario_local';
+  static const _chaveMigracaoVotos = 'votos_migrados';
   static const _uuid = Uuid();
 
   static Future<String> obter() async {
+    String? idNuvem;
     try {
       final id = Supabase.instance.client.auth.currentUser?.id;
-      if (id != null && id.isNotEmpty) return id;
+      if (id != null && id.isNotEmpty) idNuvem = id;
     } catch (_) {
       // Supabase indisponível (testes/offline): segue para o id local.
     }
 
-    var local = await DbService.instance.lerConfiguracao(_chaveIdLocal);
-    if (local == null || local.isEmpty) {
-      local = _uuid.v4();
-      await DbService.instance.salvarConfiguracao(_chaveIdLocal, local);
+    final local = await _lerIdLocal(criar: idNuvem == null);
+    if (idNuvem == null) return local!;
+
+    // Votos feitos sem login ficaram no id local. Ao entrar, eles passam para
+    // o id do Supabase — senão a mesma pessoa apareceria votando duas vezes.
+    if (local != null && local != idNuvem && local.isNotEmpty) {
+      final chaveMigracao = '${_chaveMigracaoVotos}_$idNuvem';
+      final jaMigrou = await DbService.instance.lerConfiguracao(chaveMigracao);
+      if (jaMigrou != '1') {
+        try {
+          await DbService.instance.migrarVotosDoIdLocal(local, idNuvem);
+          await DbService.instance.salvarConfiguracao(chaveMigracao, '1');
+        } catch (_) {
+          // Sem o banco local pronto: tenta de novo na próxima chamada.
+        }
+      }
     }
-    return local;
+    return idNuvem;
+  }
+
+  static Future<String?> _lerIdLocal({required bool criar}) async {
+    final salvo = await DbService.instance.lerConfiguracao(_chaveIdLocal);
+    if (salvo != null && salvo.isNotEmpty) return salvo;
+    if (!criar) return null;
+    final novo = _uuid.v4();
+    await DbService.instance.salvarConfiguracao(_chaveIdLocal, novo);
+    return novo;
   }
 }

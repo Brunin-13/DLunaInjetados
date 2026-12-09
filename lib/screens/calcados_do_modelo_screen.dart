@@ -141,6 +141,7 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
           calcado: calcado,
           modelo: widget.modelo,
           parametroExistente: parAtual,
+          calcados: _calcados,
         ),
       ),
     );
@@ -507,16 +508,7 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                           _seloStatus(completo),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        calcado.pesoGramas == null
-                            ? 'Peso do calçado: não informado'
-                            : 'Peso do calçado: ${_formatar(calcado.pesoGramas)} g',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cores.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
@@ -538,6 +530,12 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                             Paleta.pressao,
                             'Pressão: ${_formatar(pressao)} ${Unidades.pressao}',
                             pendente: !temPressao,
+                          ),
+                          _pilulaValor(
+                            Icons.scale_outlined,
+                            Paleta.peso,
+                            'Peso: ${_formatar(calcado.pesoGramas)} g',
+                            pendente: calcado.pesoGramas == null,
                           ),
                           if (par?.tempoCicloSegundos != null)
                             _pilulaValor(
@@ -565,11 +563,6 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Colocar peso do calçado',
-                      icon: const Icon(Icons.scale_outlined),
-                      onPressed: () => _editarPeso(calcado),
-                    ),
                     IconButton(
                       tooltip: 'Editar parâmetros',
                       icon: const Icon(Icons.edit_outlined),

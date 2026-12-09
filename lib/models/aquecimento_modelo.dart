@@ -34,13 +34,13 @@ class AquecimentoModelo {
 
   factory AquecimentoModelo.fromMap(Map<String, dynamic> map) {
     final criadoEm = _data(map['criado_em']);
+    final injetoraId = map['injetora_id']?.toString() ?? '';
+    final modeloId = map['modelo_id']?.toString() ?? '';
     return AquecimentoModelo(
-      id:
-          map['id']?.toString() ??
-          idPara(map['injetora_id'].toString(), map['modelo_id'].toString()),
-      injetoraId: map['injetora_id'].toString(),
-      modeloId: map['modelo_id'].toString(),
-      aquecimento: (map['aquecimento'] as num).toDouble(),
+      id: map['id']?.toString() ?? idPara(injetoraId, modeloId),
+      injetoraId: injetoraId,
+      modeloId: modeloId,
+      aquecimento: (map['aquecimento'] as num?)?.toDouble() ?? 0,
       criadoEm: criadoEm,
       atualizadoEm: _data(map['atualizado_em']),
       deletadoEm: map['deletado_em'] == null ? null : _data(map['deletado_em']),

@@ -187,7 +187,7 @@ CREATE INDEX IF NOT EXISTS idx_parametros_calcado_id ON parametros(calcado_id);
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS matriz_qualidade (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    injetora_id uuid NOT NULL,
+    injetora_id uuid,
     modelo_id uuid NOT NULL,
     calcado_id uuid NOT NULL,
     classificacao TEXT NOT NULL

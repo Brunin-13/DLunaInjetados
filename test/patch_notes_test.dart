@@ -19,7 +19,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Versão 1.9.2.6'), findsOneWidget);
+    expect(find.text('Versão 1.9.2.8'), findsOneWidget);
     // As categorias são distribuídas entre as versões; a lista é preguiçosa,
     // então a conferência é feita nos dados e não só no que está na tela.
     for (final categoria in CategoriaNovidade.values) {
@@ -40,8 +40,8 @@ void main() {
 
   test('a versão mais recente das notas é a atual do pubspec', () {
     final maisRecente = PatchNotesScreen.versoes.first;
-    expect(maisRecente.versao, '1.9.2.6');
-    expect(maisRecente.build, 33);
+    expect(maisRecente.versao, '1.9.2.8');
+    expect(maisRecente.build, 35);
     expect(maisRecente.secoes, isNotEmpty);
   });
 

@@ -83,12 +83,15 @@ double? _valorPositivo(RegExp regex, String linha) {
 }
 
 /// Corrige confusões comuns do OCR em trechos que misturam letras e números,
-/// como "1O5" -> "105", "I40" -> "140" e "S0" -> "50".
+/// como "1O5" -> "105" e "I40" -> "140".
+///
+/// Só troca quando o resultado vira um número de dosagem plausível (até 5000).
+/// Códigos e nomes de modelo como "SB12" (que viraria "5812") ficam intactos.
 String _normalizarNumeros(String linha) {
   return linha.replaceAllMapped(RegExp(r'[0-9OoIl|SB]{2,}'), (correspondencia) {
     final trecho = correspondencia.group(0)!;
     if (!RegExp(r'\d').hasMatch(trecho)) return trecho;
-    return trecho
+    final normalizado = trecho
         .replaceAll('O', '0')
         .replaceAll('o', '0')
         .replaceAll('I', '1')
@@ -96,6 +99,10 @@ String _normalizarNumeros(String linha) {
         .replaceAll('|', '1')
         .replaceAll('S', '5')
         .replaceAll('B', '8');
+    if (!RegExp(r'^\d+$').hasMatch(normalizado)) return trecho;
+    final valor = int.tryParse(normalizado);
+    if (valor == null || valor > 5000) return trecho;
+    return normalizado;
   });
 }
 
@@ -224,12 +231,17 @@ List<DosagemImportada> _parearColunas(List<String> linhas) {
     }
   }
 
-  if (numeracoes.length < 2 || numeracoes.length != dosagens.length) {
-    return const [];
-  }
+  if (numeracoes.isEmpty || dosagens.isEmpty) return const [];
+
+  // Uma célula mal lida não pode zerar a importação inteira: pareia o que dá
+  // e deixa o restante para o usuário conferir na tela.
+  final total = numeracoes.length < dosagens.length
+      ? numeracoes.length
+      : dosagens.length;
+  if (total < 2) return const [];
 
   return [
-    for (var i = 0; i < numeracoes.length; i++)
+    for (var i = 0; i < total; i++)
       DosagemImportada(numeracao: numeracoes[i], dosagemGramas: dosagens[i]),
   ];
 }

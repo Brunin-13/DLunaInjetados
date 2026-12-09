@@ -6,6 +6,8 @@ import '../services/recarga_por_aba.dart';
 import '../models/historico.dart';
 import '../widgets/esqueleto.dart';
 import '../widgets/estado_vazio.dart';
+import '../widgets/seletor_opcao.dart';
+import 'historico_detalhe_screen.dart';
 import 'package:intl/intl.dart';
 
 class HistoricoScreen extends StatefulWidget {
@@ -174,37 +176,47 @@ class _HistoricoScreenState extends State<HistoricoScreen>
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              DropdownButtonFormField<String>(
-                initialValue: _filtroTipo,
-                items: const [
-                  DropdownMenuItem(
-                    value: 'todos',
-                    child: Text('Todos os registros'),
+              SeletorOpcao<String>(
+                rotulo: 'Filtrar por tipo',
+                valor: _filtroTipo,
+                icone: Icons.filter_list_rounded,
+                tituloLista: 'Filtrar por tipo',
+                opcoes: const [
+                  OpcaoSeletor(
+                    valor: 'todos',
+                    texto: 'Todos os registros',
+                    icone: Icons.apps_rounded,
                   ),
-                  DropdownMenuItem(value: 'injetora', child: Text('Injetoras')),
-                  DropdownMenuItem(value: 'modelo', child: Text('Modelos')),
-                  DropdownMenuItem(value: 'calcado', child: Text('Calçados')),
-                  DropdownMenuItem(
-                    value: 'parametro',
-                    child: Text('Parâmetros'),
+                  OpcaoSeletor(
+                    valor: 'injetora',
+                    texto: 'Injetoras',
+                    icone: Icons.precision_manufacturing_rounded,
                   ),
-                  DropdownMenuItem(value: 'material', child: Text('Materiais')),
+                  OpcaoSeletor(
+                    valor: 'modelo',
+                    texto: 'Modelos',
+                    icone: Icons.checkroom_rounded,
+                  ),
+                  OpcaoSeletor(
+                    valor: 'calcado',
+                    texto: 'Calçados',
+                    icone: Icons.straighten_rounded,
+                  ),
+                  OpcaoSeletor(
+                    valor: 'parametro',
+                    texto: 'Parâmetros',
+                    icone: Icons.tune_rounded,
+                  ),
+                  OpcaoSeletor(
+                    valor: 'material',
+                    texto: 'Materiais',
+                    icone: Icons.science_rounded,
+                  ),
                 ],
                 onChanged: (valor) {
-                  setState(() => _filtroTipo = valor!);
+                  setState(() => _filtroTipo = valor);
                   _recarregarFiltros();
                 },
-                decoration: InputDecoration(
-                  labelText: 'Filtrar por tipo',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 16,
-                  ),
-                  filled: true,
-                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -249,6 +261,7 @@ class _HistoricoScreenState extends State<HistoricoScreen>
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: ListTile(
+                        contentPadding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
                         leading: CircleAvatar(
                           backgroundColor: _corTipo(
                             context,
@@ -257,6 +270,17 @@ class _HistoricoScreenState extends State<HistoricoScreen>
                           child: Icon(
                             _iconeTipo(reg.tipo),
                             color: _corTipo(context, reg.tipo),
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                HistoricoDetalheScreen(registro: reg),
                           ),
                         ),
                         title: Text(

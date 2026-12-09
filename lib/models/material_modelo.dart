@@ -44,9 +44,9 @@ class MaterialModelo {
       modeloId: map['modelo_id']?.toString() ?? '',
       titulo: map['titulo']?.toString() ?? '',
       numeracao: map['numeracao']?.toString(),
-      densidadeGcm3: (map['densidade_g_cm3'] as num).toDouble(),
-      volumeCm3: (map['volume_cm3'] as num).toDouble(),
-      pesoGramas: (map['peso_gramas'] as num).toDouble(),
+      densidadeGcm3: (map['densidade_g_cm3'] as num?)?.toDouble() ?? 0,
+      volumeCm3: (map['volume_cm3'] as num?)?.toDouble() ?? 0,
+      pesoGramas: (map['peso_gramas'] as num?)?.toDouble() ?? 0,
       criadoEm: DateTime.fromMillisecondsSinceEpoch(
         (map['criado_em'] as num?)?.toInt() ?? 0,
       ),

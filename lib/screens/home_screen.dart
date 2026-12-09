@@ -29,6 +29,7 @@ import 'cadastro_material_screen.dart';
 import 'materiais_screen.dart';
 import 'configuracao_geral_screen.dart';
 import 'observacoes_screen.dart';
+import 'tour_app_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Future<void> Function(bool)? onThemeChanged;
@@ -163,10 +164,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _timerSyncAutomatico = null;
     _timerRealtime?.cancel();
     _timerRealtime = null;
+    // O canal do Realtime também é encerrado: ao voltar o app, `_assinarRealtime`
+    // cria um novo. Antes ele continuava aberto em segundo plano.
+    final canal = _canalRealtime;
+    _canalRealtime = null;
+    if (canal != null) {
+      unawaited(Supabase.instance.client.removeChannel(canal));
+    }
   }
 
   void _sincronizarEmSegundoPlano() {
-    if (!mounted || _nomeUsuario.isEmpty || !_temConexao) return;
+    if (!mounted || !_temConexao) return;
     unawaited(_sincronizar(notificar: false));
   }
 
@@ -202,7 +210,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (resultado) => resultado != ConnectivityResult.none,
     );
     _temConexao = conectado;
-    if (!conectado || _nomeUsuario.isEmpty) return;
+    if (!conectado) return;
     if (_sincronizando) {
       _sincronizacaoSolicitada = true;
       return;
@@ -214,9 +222,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _iniciarSincronizacaoAutomatica();
-      if (_nomeUsuario.isNotEmpty) {
-        unawaited(_sincronizar(notificar: false));
-      }
+      unawaited(_sincronizar(notificar: false));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _pararSincronizacaoAutomatica();
@@ -245,12 +251,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_nomeUsuario.isEmpty) {
       unawaited(_avisarNomeAusente());
       await _carregarStatusSync();
-      return;
+    } else {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(_verificarAtualizacao());
+      }
+      unawaited(_mostrarBoasVindasSeNecessario());
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      unawaited(_verificarAtualizacao());
-    }
-    unawaited(_mostrarBoasVindasSeNecessario());
+    // Sincroniza mesmo sem nome: a conta pode ser nova e o nome é só exibição.
     await _sincronizar();
   }
 
@@ -694,15 +701,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              for (var i = 0; i < _titulos.length; i++)
+              for (final indice in const [0, 1, 2, 3, 5, 6, 7, 4])
                 ListTile(
-                  leading: Icon(_icones[i]),
-                  title: Text(_titulos[i]),
-                  selected: _indiceAtual == i,
+                  leading: Icon(_icones[indice]),
+                  title: Text(_titulos[indice]),
+                  selected: _indiceAtual == indice,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  onTap: () => Navigator.pop(context, i),
+                  onTap: () => Navigator.pop(context, indice),
                 ),
               const Divider(height: 24),
               ListTile(
@@ -948,72 +955,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _abrirAjuda() async {
-    final cores = Theme.of(context).colorScheme;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.help_outline_rounded),
-            SizedBox(width: 8),
-            Flexible(child: Text('Como usar o aplicativo')),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Siga esta ordem para começar:',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: cores.onSurface,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _passoAjuda(
-                1,
-                'Cadastre suas máquinas e modelos',
-                'No menu, abra Cadastros → Injetoras e Modelos.',
-              ),
-              _passoAjuda(
-                2,
-                'Abra a máquina e preencha os valores',
-                'Toque na injetora para ver modelos, numerações e parâmetros.',
-              ),
-              _passoAjuda(
-                3,
-                'Classifique as peças',
-                'Use o atalho Classificar peça para registrar Aprovada, Ajuste ou Refugo.',
-              ),
-              _passoAjuda(
-                4,
-                'Deixe anotações para a equipe',
-                'Use Anotações para avisos, com tags de Produção, Qualidade e outras.',
-              ),
-              _passoAjuda(
-                5,
-                'Pode trabalhar sem internet',
-                'Tudo fica salvo no aparelho e sincroniza sozinho quando a conexão voltar.',
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Dica: o menu Acesso rápido reúne os atalhos mais usados.',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(color: cores.onSurfaceVariant),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Entendi'),
-          ),
-        ],
-      ),
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const TourAppScreen()),
     );
   }
 
@@ -1381,9 +1325,9 @@ class _MenuNavegacao extends StatelessWidget {
           ),
           (
             titulo: 'Registros',
-            descricao: 'Histórico e anotações',
+            descricao: 'Anotações e histórico',
             icone: Icons.assignment_rounded,
-            telas: [4, 7],
+            telas: [7, 4],
           ),
         ];
 

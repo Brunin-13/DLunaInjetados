@@ -12,6 +12,77 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.9.2.8',
+      build: 35,
+      data: '09/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Novo tour completo em "Como usar o aplicativo": 14 etapas pelas '
+              'telas do app, com o caminho do menu, dicas, barra de progresso e '
+              'atalho para ir direto a qualquer seção. Também abre pelas '
+              'Configurações e pela tela de boas-vindas.',
+          'Histórico: tocar em uma alteração abre uma tela cheia com o que '
+              'mudou campo por campo, o valor antigo e o novo, quem fez e onde '
+              'aconteceu.',
+          'Classificar peça: a máquina agora é opcional ("Sem máquina"). Sem '
+              'máquina, o app mostra todos os modelos e a Matriz reúne essas '
+              'peças no grupo "Sem máquina".',
+          'Peso do calçado: virou um campo da própria tela de Valores, abaixo '
+              'de Pressão e acima de Tempo de ciclo, salvo junto com os demais '
+              'e exibido como pílula na lista de numerações.',
+          'Setas nos cantos da tela de Valores para ir à numeração anterior ou '
+              'seguinte sem voltar. A seta some quando está na primeira ou na '
+              'última numeração.',
+          'Antes de abrir o instalador de atualização, o app guarda uma cópia '
+              'do banco e restaura sozinho se o banco sumir ou corromper depois '
+              'de atualizar.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Corrige o app abrir vazio depois de entrar com o código da fábrica '
+              'em uma conta nova: o vínculo é conferido e a carga completa é '
+              'refeita.',
+          'Corrige a sincronização: registros pendentes não ficam mais presos e '
+              'um registro problemático não bloqueia os demais.',
+          'Dados antigos da nuvem não sobrescrevem mais os novos, e alterações '
+              'feitas sem internet não geram mais conflito falso. A comparação '
+              'agora considera o formato de cada tabela.',
+          'Corrige os votos das Anotações: quem votou antes de entrar na conta '
+              'mantém o voto, sem aparecer votando duas vezes.',
+          'Corrige contadores e cadastros que mostravam "FormatException" ao '
+              'abrir painel, ficha ou importação com dados antigos incompletos.',
+          'Corrige a migração do banco, que podia ser pulada em instalações '
+              'antigas; o app refaz as tabelas que faltarem.',
+          'Corrige a leitura por imagem para não confundir códigos de modelo '
+              '(como "SB12") com dosagem e para aproveitar o que conseguiu ler '
+              'quando uma célula falha.',
+          'Corrige fichas técnicas com texto corrompido, que derrubavam a '
+              'sincronização inteira.',
+          'Corrige desvincular um modelo da máquina deixando registros soltos; '
+              'agora a exclusão é feita por inteiro.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Menu Mais: Histórico agora aparece logo abaixo de Anotações.',
+          'Histórico: o filtro usa o mesmo seletor de opções do restante do app.',
+          'Classificar peça: seletores de máquina, modelo e numeração no padrão '
+              'do app, com seções organizadas.',
+          'Valores: não é possível sair da tela nem trocar de numeração sem '
+              'salvar ou confirmar que quer descartar as alterações.',
+          'Valores: depois de salvar, a tela continua aberta para preencher a '
+              'numeração seguinte.',
+          'Lista de numerações: o peso aparece junto de dosagem, fluxo e '
+              'pressão, no mesmo estilo.',
+          'Painéis e listas: máquinas sem nome ou registros sem máquina não '
+              'quebram mais a exibição.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'Botão separado de peso na lista de numerações (agora o peso fica em '
+              'Valores).',
+          'Guia antigo de 5 passos do "Como usar o aplicativo", substituído '
+              'pelo tour completo.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.6',
       build: 33,
       data: '05/12/2026',

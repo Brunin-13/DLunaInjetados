@@ -86,6 +86,12 @@ class _PainelScreenState extends State<PainelScreen>
   }
 
   Future<void> _carregar() async {
+    if (mounted) {
+      setState(() {
+        _carregando = true;
+        _erro = null;
+      });
+    }
     await _carregarResumo();
     try {
       final injetora = await DbService.instance.getInjetoraMaisAcessada();
@@ -717,7 +723,8 @@ class _PainelScreenState extends State<PainelScreen>
                   excludeSemantics: true,
                   label:
                       '${item['modelo_nome']}, numeração '
-                      '${item['numeracao']}, ${item['injetora_nome']}, '
+                      '${item['numeracao']}, '
+                      '${item['injetora_nome'] ?? 'Sem máquina'}, '
                       '${item['classificacao']}, às '
                       '${DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch((item['criado_em'] as num).toInt()))}',
                   child: Padding(
@@ -746,7 +753,7 @@ class _PainelScreenState extends State<PainelScreen>
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               Text(
-                                '${item['injetora_nome']} · '
+                                '${item['injetora_nome'] ?? 'Sem máquina'} · '
                                 '${item['classificacao']}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

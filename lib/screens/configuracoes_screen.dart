@@ -6,6 +6,7 @@ import 'atualizacoes_screen.dart';
 import 'conflitos_screen.dart';
 import 'diagnostico_sync_screen.dart';
 import 'patch_notes_screen.dart';
+import 'tour_app_screen.dart';
 
 class ConfiguracoesScreen extends StatefulWidget {
   final bool modoEscuro;
@@ -134,6 +135,23 @@ class _ConfiguracoesScreenState extends State<ConfiguracoesScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const AtualizacoesScreen(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.help_outline_rounded),
+                      title: const Text('Como usar o aplicativo'),
+                      subtitle: const Text(
+                        'Tour completo por todas as funções do app',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TourAppScreen(),
                         ),
                       ),
                     ),

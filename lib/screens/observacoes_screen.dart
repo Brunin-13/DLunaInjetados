@@ -1282,6 +1282,9 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
       ),
     );
     _mudou = true;
+    // A lista do mural fica atrás desta tela: avisa para recarregar agora,
+    // senão a cópia só apareceria quando o usuário voltasse manualmente.
+    SyncService.revisaoDados.value++;
     unawaited(_sincronizarEmBackground());
     if (!mounted) return;
     ScaffoldMessenger.of(

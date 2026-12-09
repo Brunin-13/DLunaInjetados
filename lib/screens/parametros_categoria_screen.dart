@@ -176,6 +176,16 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
       calcado.id!,
     );
     if (!mounted) return;
+    final calcadosDoModelo = <Calcado>[];
+    for (final item in _itens) {
+      final m = item['modelo'] as ModeloSapato?;
+      if (m?.id != modelo.id) continue;
+      for (final entrada in (item['calcados'] as List)) {
+        final c = entrada['calcado'];
+        if (c is Calcado) calcadosDoModelo.add(c);
+      }
+      break;
+    }
     final salvo = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -185,6 +195,7 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
           modelo: modelo,
           parametroExistente: parAtual,
           categoria: widget.categoria,
+          calcados: calcadosDoModelo,
         ),
       ),
     );

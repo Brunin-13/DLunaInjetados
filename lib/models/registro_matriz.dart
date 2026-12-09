@@ -1,6 +1,9 @@
 class RegistroMatriz {
   final String? id;
-  final String injetoraId;
+
+  /// A máquina é opcional: a peça pode ser classificada sem vincular a
+  /// produção a uma injetora específica.
+  final String? injetoraId;
   final String modeloId;
   final String calcadoId;
   final String classificacao;
@@ -13,7 +16,7 @@ class RegistroMatriz {
 
   RegistroMatriz({
     this.id,
-    required this.injetoraId,
+    this.injetoraId,
     required this.modeloId,
     required this.calcadoId,
     required this.classificacao,
@@ -45,7 +48,7 @@ class RegistroMatriz {
   factory RegistroMatriz.fromMap(Map<String, dynamic> map) {
     return RegistroMatriz(
       id: map['id']?.toString(),
-      injetoraId: map['injetora_id'] ?? '',
+      injetoraId: map['injetora_id']?.toString(),
       modeloId: map['modelo_id'] ?? '',
       calcadoId: map['calcado_id'] ?? '',
       classificacao: map['classificacao'] ?? '',

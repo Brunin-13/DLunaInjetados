@@ -10,6 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/app_release.dart';
+import 'db_service.dart';
 
 /// Erro com uma mensagem já pronta para mostrar ao usuário.
 class AppUpdateException implements Exception {
@@ -164,6 +165,9 @@ class AppUpdateService {
       try {
         await _baixarArquivo(url, file, onProgress: onProgress);
         await _validarApk(file);
+        // Guarda uma cópia do banco antes de abrir o instalador. Se a versão
+        // nova encontrar o banco ausente, ele é restaurado automaticamente.
+        await DbService.instance.criarBackupAntesDeAtualizar();
         return await OpenFilex.open(
           file.path,
           type: 'application/vnd.android.package-archive',

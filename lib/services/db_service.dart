@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -45,12 +46,109 @@ class DbService {
   Future<Database> _initDatabase() async {
     final dir = await getApplicationDocumentsDirectory();
     final path = join(dir.path, 'producao_calcados.db');
-    return await openDatabase(
-      path,
-      version: 22,
-      onCreate: _criarTabelas,
-      onUpgrade: _onUpgrade,
-    );
+    final caminhoBackup = join(dir.path, 'producao_calcados.backup.db');
+
+    // Se uma atualização do aplicativo apagou/zerou o banco local (ou o
+    // arquivo ficou corrompido), devolve a cópia guardada antes de instalar a
+    // nova versão. Assim nenhum dado antigo é perdido no processo.
+    await _restaurarBackupSeNecessario(path, caminhoBackup);
+
+    try {
+      return await openDatabase(
+        path,
+        version: 23,
+        onCreate: _criarTabelas,
+        onUpgrade: _onUpgrade,
+      );
+    } on DatabaseException {
+      // Banco ilegível (por exemplo, interrompido no meio de uma migração).
+      // Tenta mais uma vez a partir do backup antes de propagar o erro.
+      if (await _restaurarBackup(path, caminhoBackup)) {
+        return openDatabase(
+          path,
+          version: 23,
+          onCreate: _criarTabelas,
+          onUpgrade: _onUpgrade,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Devolve o backup apenas quando o banco principal sumiu ou ficou vazio.
+  Future<void> _restaurarBackupSeNecessario(
+    String caminhoBanco,
+    String caminhoBackup,
+  ) async {
+    final banco = File(caminhoBanco);
+    if (await banco.exists() && await banco.length() > 0) return;
+    await _restaurarBackup(caminhoBanco, caminhoBackup);
+  }
+
+  /// Copia o backup por cima do banco principal. Devolve `false` quando não há
+  /// backup válido para restaurar.
+  Future<bool> _restaurarBackup(
+    String caminhoBanco,
+    String caminhoBackup,
+  ) async {
+    final backup = File(caminhoBackup);
+    if (!await backup.exists() || await backup.length() == 0) return false;
+
+    final banco = File(caminhoBanco);
+    final temporario = File('$caminhoBanco.restaurando');
+    try {
+      if (await temporario.exists()) await temporario.delete();
+      await backup.copy(temporario.path);
+      if (await banco.exists()) await banco.delete();
+      await temporario.rename(caminhoBanco);
+      // Um WAL antigo do banco substituído não pertence mais ao arquivo novo.
+      for (final sufixo in ['-wal', '-shm']) {
+        final antigo = File('$caminhoBanco$sufixo');
+        if (await antigo.exists()) await antigo.delete();
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Guarda uma cópia consistente do banco antes de instalar uma atualização.
+  ///
+  /// A cópia fica na pasta privada do aplicativo e é restaurada
+  /// automaticamente caso a versão nova encontre o banco ausente.
+  Future<void> criarBackupAntesDeAtualizar() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final origem = File(join(dir.path, 'producao_calcados.db'));
+    if (!await origem.exists()) return;
+
+    try {
+      final db = await database;
+      // Grava no arquivo principal tudo o que ainda está no WAL.
+      await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {
+      // Banco já fechado ou sem WAL: a cópia direta ainda é válida.
+    }
+
+    final destino = File(join(dir.path, 'producao_calcados.backup.db'));
+    final temporario = File('${destino.path}.tmp');
+    try {
+      if (await temporario.exists()) await temporario.delete();
+      await origem.copy(temporario.path);
+      if (await destino.exists()) await destino.delete();
+      await temporario.rename(destino.path);
+      // Guarda também o WAL, caso alguma escrita tenha acontecido durante a
+      // cópia. O SQLite reconstrói o `-shm` sozinho ao abrir.
+      final wal = File('${origem.path}-wal');
+      final walDestino = File('${destino.path}-wal');
+      if (await wal.exists() && await wal.length() > 0) {
+        await wal.copy(walDestino.path);
+      } else if (await walDestino.exists()) {
+        await walDestino.delete();
+      }
+    } catch (erro) {
+      // Falha de backup nunca pode impedir a atualização.
+      debugPrint('Backup local ignorado: $erro');
+    }
   }
 
   Future<void> _criarTabelas(Database db, int version) async {
@@ -144,7 +242,7 @@ class DbService {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS matriz_qualidade (
         id TEXT PRIMARY KEY,
-        injetora_id TEXT NOT NULL,
+        injetora_id TEXT,
         modelo_id TEXT NOT NULL,
         calcado_id TEXT NOT NULL,
         classificacao TEXT NOT NULL,
@@ -472,28 +570,26 @@ class DbService {
           );
         }
       }
+    }
 
-      if (oldVersion < 5) {
-        final colunas = await db.rawQuery(
-          'PRAGMA table_info(injetora_modelos)',
-        );
-        if (!colunas.any((coluna) => coluna['name'] == 'atualizado_em')) {
-          await db.execute(
-            'ALTER TABLE injetora_modelos ADD COLUMN atualizado_em INTEGER',
-          );
-        }
-        if (!colunas.any((coluna) => coluna['name'] == 'sincronizado')) {
-          await db.execute(
-            'ALTER TABLE injetora_modelos ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 0',
-          );
-        }
+    if (oldVersion < 5) {
+      final colunas = await db.rawQuery('PRAGMA table_info(injetora_modelos)');
+      if (!colunas.any((coluna) => coluna['name'] == 'atualizado_em')) {
         await db.execute(
-          'UPDATE injetora_modelos SET atualizado_em = criado_em WHERE atualizado_em IS NULL',
-        );
-        await db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_atualizado_em ON injetora_modelos(atualizado_em)',
+          'ALTER TABLE injetora_modelos ADD COLUMN atualizado_em INTEGER',
         );
       }
+      if (!colunas.any((coluna) => coluna['name'] == 'sincronizado')) {
+        await db.execute(
+          'ALTER TABLE injetora_modelos ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      await db.execute(
+        'UPDATE injetora_modelos SET atualizado_em = criado_em WHERE atualizado_em IS NULL',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_injetora_modelos_atualizado_em ON injetora_modelos(atualizado_em)',
+      );
     }
 
     if (oldVersion < 6) {
@@ -645,6 +741,71 @@ class DbService {
       // Votos antigos que não têm dono (contadores inflados pelo bug) zeram.
       await _recontarVotosObservacoes(db);
     }
+
+    if (oldVersion < 23) {
+      // A máquina passou a ser opcional na classificação de peças.
+      await _tornarInjetoraOpcionalNaMatriz(db);
+    }
+
+    // Rede de segurança: se alguma migração antiga deixou de criar uma tabela
+    // ou índice, o esquema atual é aplicado sem apagar nada do que já existe.
+    await _criarTabelas(db, newVersion);
+  }
+
+  /// Recria `matriz_qualidade` com `injetora_id` anulável.
+  ///
+  /// O SQLite não remove o `NOT NULL` com `ALTER TABLE`, então a tabela é
+  /// recriada e os registros existentes são copiados antes de trocar.
+  Future<void> _tornarInjetoraOpcionalNaMatriz(Database db) async {
+    final colunas = await db.rawQuery('PRAGMA table_info(matriz_qualidade)');
+    final injetora = colunas.where((c) => c['name'] == 'injetora_id').toList();
+    if (injetora.isEmpty || (injetora.first['notnull'] as int? ?? 0) == 0) {
+      return;
+    }
+
+    await db.execute(
+      'ALTER TABLE matriz_qualidade RENAME TO matriz_qualidade_antiga',
+    );
+    await db.execute('''
+      CREATE TABLE matriz_qualidade (
+        id TEXT PRIMARY KEY,
+        injetora_id TEXT,
+        modelo_id TEXT NOT NULL,
+        calcado_id TEXT NOT NULL,
+        classificacao TEXT NOT NULL,
+        bico REAL CHECK (bico IS NULL OR bico > 0),
+        descricao TEXT,
+        nome_usuario TEXT NOT NULL,
+        criado_em INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL,
+        sincronizado INTEGER NOT NULL DEFAULT 0,
+        deletado_em INTEGER,
+        FOREIGN KEY (injetora_id) REFERENCES injetoras (id),
+        FOREIGN KEY (modelo_id) REFERENCES modelos_sapato (id),
+        FOREIGN KEY (calcado_id) REFERENCES calcados (id)
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO matriz_qualidade (
+        id, injetora_id, modelo_id, calcado_id, classificacao, bico,
+        descricao, nome_usuario, criado_em, atualizado_em, sincronizado,
+        deletado_em
+      )
+      SELECT
+        id, injetora_id, modelo_id, calcado_id, classificacao, bico,
+        descricao, nome_usuario, criado_em, atualizado_em, sincronizado,
+        deletado_em
+      FROM matriz_qualidade_antiga
+    ''');
+    await db.execute('DROP TABLE matriz_qualidade_antiga');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_matriz_qualidade_atualizado_em '
+      'ON matriz_qualidade(atualizado_em)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_matriz_qualidade_injetora '
+      'ON matriz_qualidade(injetora_id)',
+    );
   }
 
   /// Acerta os contadores de votos de todas as anotações com base no mapa
@@ -922,10 +1083,8 @@ class DbService {
   Future<void> registrarAberturaInjetora(String injetoraId) async {
     final chave = 'acessos_injetora_$injetoraId';
     final valorAtual = await lerConfiguracao(chave);
-    final acessos = valorAtual == null ? 0 : int.tryParse(valorAtual);
-    if (acessos == null) {
-      throw FormatException('Contador de acessos inválido para $injetoraId');
-    }
+    // Um contador corrompido não pode derrubar a tela: recomeça do zero.
+    final acessos = int.tryParse(valorAtual ?? '') ?? 0;
     await salvarConfiguracao(chave, '${acessos + 1}');
   }
 
@@ -939,12 +1098,7 @@ class DbService {
 
     for (final injetora in injetoras) {
       final valor = acessos['acessos_injetora_${injetora.id}'];
-      final acessosInjetora = valor == null ? 0 : int.tryParse(valor);
-      if (acessosInjetora == null) {
-        throw FormatException(
-          'Contador de acessos inválido para ${injetora.id}',
-        );
-      }
+      final acessosInjetora = int.tryParse(valor ?? '') ?? 0;
       if (acessosInjetora > maiorContagem) {
         maiorContagem = acessosInjetora;
         maisAcessada = injetora;
@@ -1014,7 +1168,7 @@ class DbService {
       FROM matriz_qualidade mq
       JOIN modelos_sapato m ON m.id = mq.modelo_id
       JOIN calcados c ON c.id = mq.calcado_id
-      JOIN injetoras i ON i.id = mq.injetora_id
+      LEFT JOIN injetoras i ON i.id = mq.injetora_id
       WHERE mq.deletado_em IS NULL
       ORDER BY mq.criado_em DESC
       LIMIT 5
@@ -1562,38 +1716,48 @@ class DbService {
   ) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
-    // Soft delete nos parametros deste vínculo (via calcados do modelo)
-    final calcados = await db.query(
-      'calcados',
-      where: 'modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [modeloId],
-    );
-    for (final calc in calcados) {
-      await db.update(
-        'parametros',
-        {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-        where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
-        whereArgs: [injetoraId, calc['id']],
+    final dados = {
+      'deletado_em': agora,
+      'atualizado_em': agora,
+      'sincronizado': 0,
+    };
+    // Tudo em uma transação: se algo falhar, o vínculo não fica pela metade.
+    return db.transaction((txn) async {
+      // Parâmetros das numerações deste modelo na máquina, em uma só consulta
+      // (antes era um UPDATE por calçado).
+      await txn.rawUpdate(
+        'UPDATE parametros SET deletado_em = ?, atualizado_em = ?, '
+        'sincronizado = 0 '
+        'WHERE injetora_id = ? AND deletado_em IS NULL AND calcado_id IN ('
+        'SELECT id FROM calcados WHERE modelo_id = ? AND deletado_em IS NULL)',
+        [agora, agora, injetoraId, modeloId],
       );
-    }
-    await db.update(
-      'aquecimentos_modelo',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [injetoraId, modeloId],
-    );
-    await db.update(
-      'configuracoes_injecao',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [injetoraId, modeloId],
-    );
-    return await db.update(
-      'injetora_modelos',
-      {'deletado_em': agora, 'atualizado_em': agora, 'sincronizado': 0},
-      where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
-      whereArgs: [injetoraId, modeloId],
-    );
+      await txn.update(
+        'aquecimentos_modelo',
+        dados,
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraId, modeloId],
+      );
+      await txn.update(
+        'configuracoes_injecao',
+        dados,
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraId, modeloId],
+      );
+      // Os registros de qualidade daquela máquina + modelo também saem do app.
+      await txn.update(
+        'matriz_qualidade',
+        dados,
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraId, modeloId],
+      );
+      return txn.update(
+        'injetora_modelos',
+        dados,
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraId, modeloId],
+      );
+    });
   }
 
   Future<List<AquecimentoModelo>> getAquecimentosModeloPorInjetora(
@@ -2561,6 +2725,49 @@ class DbService {
       );
       return novoVoto;
     });
+  }
+
+  /// Move os votos gravados com o id local do aparelho para o id do Supabase.
+  ///
+  /// Quem votou sem login tinha o voto guardado no UUID do aparelho. Sem esta
+  /// migração, ao entrar na conta a pessoa podia votar de novo e apareciam dois
+  /// votos dela na mesma anotação.
+  Future<int> migrarVotosDoIdLocal(String de, String para) async {
+    if (de.isEmpty || para.isEmpty || de == para) return 0;
+    final db = await database;
+    var alterados = 0;
+    await db.transaction((txn) async {
+      final linhas = await txn.query(
+        'observacoes',
+        columns: ['id', 'votos_usuarios'],
+        where: 'votos_usuarios LIKE ?',
+        whereArgs: ['%"$de"%'],
+      );
+      for (final linha in linhas) {
+        final votos = Map<String, int>.from(
+          Observacao.decodeVotosUsuarios(linha['votos_usuarios']),
+        );
+        final votoLocal = votos.remove(de);
+        if (votoLocal == null) continue;
+        votos.putIfAbsent(para, () => votoLocal);
+        final positivos = votos.values.where((v) => v == 1).length;
+        final negativos = votos.values.where((v) => v == -1).length;
+        await txn.update(
+          'observacoes',
+          {
+            'votos_positivos': positivos,
+            'votos_negativos': negativos,
+            'votos_usuarios': Observacao.encodeVotosUsuarios(votos),
+            'atualizado_em': DateTime.now().millisecondsSinceEpoch,
+            'sincronizado': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [linha['id']],
+        );
+        alterados++;
+      }
+    });
+    return alterados;
   }
 
   // ---------- CATEGORIAS DE MATERIAIS ----------

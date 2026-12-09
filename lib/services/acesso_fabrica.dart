@@ -34,16 +34,24 @@ class AcessoFabrica {
       await _guardarCache(tem);
       return tem;
     } on PostgrestException catch (erro) {
-      // Banco sem a migration (versão antiga): não trava ninguém.
-      if (erro.code == 'PGRST205' ||
-          erro.message.toLowerCase().contains('membros')) {
-        return true;
-      }
+      // Banco sem a migration (versão antiga): não trava ninguém. Só a tabela
+      // realmente ausente indica isso — uma falha de permissão NÃO pode virar
+      // "tem acesso", senão o app abre vazio para quem não é membro.
+      if (_tabelaAusente(erro)) return true;
       // Sem internet ou banco fora do ar: vale o último resultado conhecido.
       return (await DbService.instance.lerConfiguracao(_chaveOk)) == '1';
     } catch (_) {
       return (await DbService.instance.lerConfiguracao(_chaveOk)) == '1';
     }
+  }
+
+  static bool _tabelaAusente(PostgrestException erro) {
+    final texto = erro.message.toLowerCase();
+    return erro.code == 'PGRST205' ||
+        erro.code == '42P01' ||
+        (texto.contains('could not find the table') &&
+            texto.contains('membros')) ||
+        (texto.contains('relation') && texto.contains('membros'));
   }
 
   /// Confere o código e libera esta conta.
@@ -53,7 +61,6 @@ class AcessoFabrica {
         'entrar_fabrica',
         params: {'p_codigo': codigo.trim()},
       );
-      await _guardarCache(true);
     } on PostgrestException catch (erro) {
       throw AcessoFabricaException(_mensagemDeErro(erro));
     } catch (erro) {
@@ -61,6 +68,40 @@ class AcessoFabrica {
         'Não foi possível entrar. Verifique a internet e tente de novo.\n\n'
         '$erro',
       );
+    }
+
+    // O RPC pode responder "ok" sem ter gravado o vínculo (policy/trigger
+    // antiga). Confere de verdade antes de liberar o app, senão a tela abre
+    // sem dados e parece que a fábrica está vazia.
+    final entrou = await _conferirMembro();
+    if (!entrou) {
+      throw const AcessoFabricaException(
+        'O código foi aceito, mas a conta não entrou na fábrica. '
+        'Confira se a migration 20261208_fabrica_acesso.sql foi executada '
+        'no Supabase.',
+      );
+    }
+    await _guardarCache(true);
+    // Conta nova (ou que já sincronizou sem acesso) pode ter um `ultimo_sync`
+    // adiantado: zera para baixar todo o banco da fábrica agora.
+    await DbService.instance.salvarConfiguracao('ultimo_sync', '0');
+    await DbService.instance.salvarConfiguracao('carga_completa_feita', '0');
+  }
+
+  static Future<bool> _conferirMembro() async {
+    final cliente = Supabase.instance.client;
+    final usuario = cliente.auth.currentUser;
+    if (usuario == null) return false;
+    try {
+      final linha = await cliente
+          .from('membros')
+          .select('user_id')
+          .eq('user_id', usuario.id)
+          .maybeSingle();
+      return linha != null;
+    } catch (_) {
+      // Não deu para confirmar agora (rede): o RPC já respondeu "ok".
+      return true;
     }
   }
 

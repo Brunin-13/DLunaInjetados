@@ -42,18 +42,16 @@ class ConfiguracaoGeral {
   };
 
   factory ConfiguracaoGeral.fromMap(Map<String, dynamic> map) {
-    final itensDecodificados = jsonDecode(map['itens_json'] as String) as List;
+    final itensDecodificados = _decodificarItens(map['itens_json']);
     int timestamp(String campo) => (map[campo] as num?)?.toInt() ?? 0;
 
     return ConfiguracaoGeral(
       id: map['id']?.toString() ?? idUnico,
-      campos: itensDecodificados
-          .map(
-            (item) => CampoConfiguracaoGeral.fromMap(
-              Map<String, dynamic>.from(item as Map),
-            ),
-          )
-          .toList(),
+      campos: [
+        for (final item in itensDecodificados)
+          if (item is Map)
+            CampoConfiguracaoGeral.fromMap(Map<String, dynamic>.from(item)),
+      ],
       criadoEm: DateTime.fromMillisecondsSinceEpoch(timestamp('criado_em')),
       atualizadoEm: DateTime.fromMillisecondsSinceEpoch(
         timestamp('atualizado_em'),
@@ -62,5 +60,18 @@ class ConfiguracaoGeral {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(timestamp('deletado_em')),
     );
+  }
+
+  /// A ficha é guardada como JSON na coluna `itens_json`. Um registro antigo,
+  /// vazio ou corrompido não pode derrubar a sincronização inteira: nesse caso
+  /// a lista de campos volta vazia e o usuário reabre a ficha para preencher.
+  static List<dynamic> _decodificarItens(dynamic bruto) {
+    if (bruto is! String || bruto.trim().isEmpty) return const [];
+    try {
+      final decodificado = jsonDecode(bruto);
+      return decodificado is List ? decodificado : const [];
+    } on FormatException {
+      return const [];
+    }
   }
 }
