@@ -1,0 +1,26 @@
+# Estatísticas de linguagem do GitHub (Linguist).
+#
+# Nada aqui é removido nem alterado: os arquivos continuam versionados e o app
+# continua compilando igual. Estas regras só dizem ao GitHub o que contar na
+# barra de linguagens, para ela refletir o app (Dart) em vez do boilerplate.
+#
+# `linguist-detectable=false` = não entra na contagem de linguagens.
+# `linguist-vendored=true`    = biblioteca de terceiros copiada para o projeto.
+
+# Boilerplate gerado por `flutter create` para desktop/web (C++, CMake, HTML)
+windows/** linguist-detectable=false
+linux/**   linguist-detectable=false
+web/**     linguist-detectable=false
+
+# Plugin copiado para dentro do projeto (C++/CMake/Dart de terceiros)
+third_party/** linguist-vendored=true linguist-detectable=false
+
+# Camadas separadas que não são o app: banco de dados e automação local
+supabase/** linguist-detectable=false
+scripts/**  linguist-detectable=false
+
+# Configuração, documentação e lockfile
+*.yml  linguist-detectable=false
+*.yaml linguist-detectable=false
+*.md   linguist-detectable=false
+*.lock linguist-detectable=false
