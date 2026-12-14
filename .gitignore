@@ -23,3 +23,21 @@ ios/*.mobileprovision
 temp_read.py
 .vscode/
 third_party/**/pubspec.lock
+
+# Nunca subir segredo nem artefato instalável.
+# (A chave publicável do Supabase não é segredo: ela vai dentro do APK.
+#  O que protege os dados é o RLS no banco, ver supabase/migrations.)
+.env
+.env.*
+!.env.example
+*.apk
+*.aab
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.ppk
+google-services.json
+GoogleService-Info.plist

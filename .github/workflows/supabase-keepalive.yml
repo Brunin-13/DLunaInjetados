@@ -22,9 +22,15 @@ jobs:
     steps:
       - name: Consultar o banco (conta como atividade)
         run: |
+          # A chave publicável não é segredo (vai dentro do APK). O acesso
+          # anônimo às tabelas é bloqueado pelo RLS; o único RPC liberado é
+          # `ping()` (migration 20261214_keepalive_ping.sql), que devolve só o
+          # horário do servidor e conta como atividade no banco.
           status=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://mylncmxprajywlfvetnw.supabase.co/rest/v1/materiais?select=id&limit=1" \
-            -H "apikey: sb_publishable_XQwvy2f-yYGG0XhCICcYNA_f_dCpu9N")
+            -X POST "https://mylncmxprajywlfvetnw.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_XQwvy2f-yYGG0XhCICcYNA_f_dCpu9N" \
+            -H "Content-Type: application/json" \
+            -d '{}')
 
           echo "HTTP status: $status"
 

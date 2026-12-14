@@ -23,6 +23,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Environment com revisores obrigatórios (Settings → Environments → release).
+    # Sem isso, qualquer pessoa com permissão de escrita no repositório pode
+    # criar uma tag v* e publicar um APK assinado para todos os aparelhos.
+    environment: release
     steps:
       - uses: actions/checkout@v5
 

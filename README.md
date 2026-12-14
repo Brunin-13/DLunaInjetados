@@ -19,7 +19,7 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 - **Offline-first:** funciona sem internet, salvando localmente no SQLite. Ao detectar que a rede voltou, tenta sincronizar automaticamente; também tenta novamente ao reabrir o app. O botão de nuvem continua disponível para sincronização manual.
 - **Sincronização rápida:** as alterações são enviadas assim que são salvas e os outros aparelhos recebem um aviso em tempo real (Supabase Realtime) para atualizar as telas abertas. Como reserva, o app sincroniza automaticamente a cada 30 segundos enquanto estiver aberto.
 - **Limpeza automática:** depois de confirmar na nuvem, o app remove silenciosamente do aparelho o que não é mais necessário (registros já excluídos, histórico com mais de 90 dias e conflitos resolvidos) e compacta o banco local. Os dados ativos permanecem no aparelho para o uso offline.
-- **Atenção:** a sincronização usa acesso anônimo do Supabase. Qualquer pessoa com o aplicativo e sua chave publicável pode acessar os dados compartilhados; use somente com um grupo confiável e não armazene dados sensíveis.
+- **Proteção dos dados:** o acesso exige login e o **código da fábrica**. O banco (RLS) só libera leitura e gravação para contas que são membros; a chave publicável, sozinha (ela fica dentro do APK), não acessa nada. Nunca inclua a chave `service_role` no aplicativo.
 
 ## Telas
 
@@ -250,7 +250,7 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 #### 2. Rodar o schema SQL
 - No painel do Supabase, vá em **SQL Editor**.
 - Cole o conteúdo do arquivo `supabase/schema.sql` e execute.
-- Isso cria as tabelas `injetoras`, `modelos_sapato`, `materiais`, `calcados`, `injetora_modelos`, `aquecimentos_modelo`, `parametros`, `matriz_qualidade` e `historico`, com RLS habilitado para sincronização anônima.
+- Isso cria as tabelas `injetoras`, `modelos_sapato`, `materiais`, `calcados`, `injetora_modelos`, `aquecimentos_modelo`, `parametros`, `matriz_qualidade` e `historico` com RLS habilitado e **sem nenhuma policy** (nega por padrão: a chave publicável não lê nem grava nada).
 - Se o projeto já tinha o schema anterior, execute também `supabase/migrations/20261130_add_injetora_modelos_updated_at.sql` no SQL Editor para habilitar a sincronização dos vínculos.
 - Para projetos existentes, execute `supabase/migrations/20261130_add_matriz_qualidade.sql` para habilitar a nova Matriz de qualidade.
 - Execute `supabase/migrations/20261130_add_peso_calcado.sql` para adicionar o peso real do calçado às numerações existentes.
@@ -259,7 +259,8 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - Para projetos existentes, execute `supabase/migrations/20261201_materiais_aquecimento_modelo.sql`. Ela cria o catálogo de materiais e migra os aquecimentos antigos por numeração para o nível de injetora + modelo.
 - Execute `supabase/migrations/20261204_observacoes_votos.sql` e `supabase/migrations/20261205_observacoes_votos_usuarios.sql` para habilitar a votação 👍👎 das Anotações. A segunda migração guarda o voto de cada pessoa e evita votos repetidos.
 - Execute `supabase/migrations/20261207_perfis_nomes.sql` para criar a tabela `perfis` (nome de exibição de cada conta), o gatilho que cria o perfil no cadastro e o preenchimento das contas existentes com o prefixo do e-mail.
-- Execute **obrigatoriamente** `supabase/migrations/20261208_fabrica_acesso.sql`. Ela cria o **código de acesso da fábrica**, a tabela de membros e troca as policies: só quem entrou com o código lê e grava. A partir dela o acesso **anônimo é revogado** — não rode mais a `20261130_restore_anon_sync.sql`.
+- Execute **obrigatoriamente** `supabase/migrations/20261208_fabrica_acesso.sql`. Ela cria o **código de acesso da fábrica**, a tabela de membros e troca as policies: só quem entrou com o código lê e grava. A partir dela o acesso **anônimo é revogado**.
+- Execute `supabase/migrations/20261214_trava_acesso_fabrica.sql` depois de qualquer alteração de acesso (ou de novo por segurança). Ela é idempotente e garante que o papel `anon` não tenha nenhum privilégio nem policy permissiva sobrando. A antiga `20261130_restore_anon_sync.sql` foi **removida do repositório** por reabrir o banco inteiro para quem tivesse a chave publicável.
 
 #### 3. Identificação dos operadores
 - No cadastro, o campo **Seu nome** define como a pessoa aparece nas anotações, votos e registros. O e-mail serve só para entrar.
@@ -281,11 +282,14 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
   ```sql
   SELECT codigo FROM public.acesso_fabrica;
   ```
-- Para trocar por um código seu (ex.: `Dluna242006$`):
+- Para trocar por um código seu, use **algo longo e aleatório** (o código gerado pela migration tem 12 caracteres de um alfabeto de 32, o que é forte). **Evite** nomes da empresa, datas, placas ou senhas curtas: o RPC não tem limite de tentativas, então um código adivinhável equivale a acesso total.
   ```sql
-  UPDATE public.acesso_fabrica SET codigo = 'Dluna242006$';
+  UPDATE public.acesso_fabrica
+     SET codigo = '<gere-um-codigo-aleatorio-longo>'
+   WHERE id;
   ```
 - Quem já entrou continua dentro; o código novo vale para as próximas contas.
+- Ao trocar o código, contas que já são membros continuam com acesso: se quiser expulsar todo mundo, apague a tabela `membros` depois de trocar o código.
 - Para remover alguém da fábrica:
   ```sql
   DELETE FROM public.membros WHERE user_id = '<id-da-pessoa>';
@@ -295,6 +299,18 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - O arquivo `lib/config/supabase_config.dart` é versionado e contém a URL e a chave publicável da fábrica.
 - A chave publicável é usada no app cliente; nunca use nem inclua a chave `service_role` no aplicativo.
 - O arquivo `lib/config/supabase_config.example.dart` serve de referência para outros projetos.
+
+#### 5.1 Segurança do repositório (repositório público)
+O repositório é público porque o celular baixa o APK direto das releases. Por isso:
+- **Nunca** commite `android/key.properties`, `*.jks`, `*.apk`, `.env`, `service_role` ou qualquer chave privada. O `.gitignore` já bloqueia esses arquivos, e o histórico foi conferido: nada disso está no Git.
+- A chave publicável do Supabase está no código de propósito — ela vai dentro do APK e não é segredo. Quem protege os dados é o RLS (membro da fábrica).
+- Quem tiver permissão de **escrita** no repositório consegue criar uma tag `v*` e publicar uma atualização assinada para todos os aparelhos. No GitHub, ative:
+  1. **2FA** na conta e em todos os colaboradores.
+  2. **Branch protection** em `main` (exigir PR/review, bloquear force-push).
+  3. **Tag protection** para `v*` (ou um Environment `release` com revisores obrigatórios) ligado aos secrets de assinatura em Settings → Environments.
+  4. **Actions → General → Workflow permissions**: deixar em "Read repository contents" por padrão (os workflows já declaram o mínimo necessário).
+  5. **Secret scanning / Push protection** habilitados.
+- Se algum segredo vazar: troque primeiro (chave/código/senha), depois limpe o histórico — só apagar o arquivo não basta, pois ele continua nos commits antigos.
 
 #### 6. Gerar o APK
 ```powershell

@@ -1,8 +1,10 @@
 -- Schema do Supabase para o app Produção Calçados
 -- Execute este SQL no Editor SQL do painel do Supabase.
 --
--- O app identifica os operadores apenas pelo nome salvo no aparelho.
--- As policies anon permitem acesso a quem tiver a URL e a chave publicável.
+-- ATENÇÃO: este arquivo NÃO cria nenhuma policy permissiva. As tabelas nascem
+-- com RLS ligado e sem acesso: a chave publicável sozinha (que fica dentro do
+-- APK) não lê nem grava nada. O acesso é liberado depois, apenas para membros
+-- da fábrica, pela migration 20261208_fabrica_acesso.sql.
 
 -- ============================================================================
 -- TABELA: injetoras
@@ -415,137 +417,18 @@ ALTER TABLE configuracao_geral ENABLE ROW LEVEL SECURITY;
 ALTER TABLE conflitos ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================================
--- POLICIES (acesso compartilhado sem login; adequado apenas para grupo confiável)
+-- POLICIES: NENHUMA AQUI
 -- ============================================================================
-
--- injetoras
-CREATE POLICY "anon_select_injetoras" ON injetoras FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_injetoras" ON injetoras FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_injetoras" ON injetoras FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_injetoras" ON injetoras FOR DELETE TO anon USING (false);
-
--- modelos_sapato
-CREATE POLICY "anon_select_modelos_sapato" ON modelos_sapato FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_modelos_sapato" ON modelos_sapato FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_modelos_sapato" ON modelos_sapato FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_modelos_sapato" ON modelos_sapato FOR DELETE TO anon USING (false);
-
--- materiais
-CREATE POLICY "anon_select_materiais" ON materiais FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_materiais" ON materiais FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_materiais" ON materiais FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_materiais" ON materiais FOR DELETE TO anon USING (false);
-
--- calcados
-CREATE POLICY "anon_select_calcados" ON calcados FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_calcados" ON calcados FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_calcados" ON calcados FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_calcados" ON calcados FOR DELETE TO anon USING (false);
-
--- injetora_modelos
-CREATE POLICY "anon_select_injetora_modelos" ON injetora_modelos FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_injetora_modelos" ON injetora_modelos FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_injetora_modelos" ON injetora_modelos FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_injetora_modelos" ON injetora_modelos FOR DELETE TO anon USING (false);
-
--- aquecimentos_modelo
-CREATE POLICY "anon_select_aquecimentos_modelo" ON aquecimentos_modelo FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_aquecimentos_modelo" ON aquecimentos_modelo FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_aquecimentos_modelo" ON aquecimentos_modelo FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_aquecimentos_modelo" ON aquecimentos_modelo FOR DELETE TO anon USING (false);
-
--- configuracoes_injecao
-CREATE POLICY "anon_select_configuracoes_injecao" ON configuracoes_injecao FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_configuracoes_injecao" ON configuracoes_injecao FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_configuracoes_injecao" ON configuracoes_injecao FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_configuracoes_injecao" ON configuracoes_injecao FOR DELETE TO anon USING (false);
-
--- parametros
-CREATE POLICY "anon_select_parametros" ON parametros FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_parametros" ON parametros FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_parametros" ON parametros FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_parametros" ON parametros FOR DELETE TO anon USING (false);
-
--- matriz_qualidade
-CREATE POLICY "anon_select_matriz_qualidade" ON matriz_qualidade FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_matriz_qualidade" ON matriz_qualidade FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_matriz_qualidade" ON matriz_qualidade FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_matriz_qualidade" ON matriz_qualidade FOR DELETE TO anon USING (false);
-
--- matrizes
-CREATE POLICY "anon_select_matrizes" ON matrizes FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_matrizes" ON matrizes FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_matrizes" ON matrizes FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_matrizes" ON matrizes FOR DELETE TO anon USING (false);
-
--- observacoes
-CREATE POLICY "anon_select_observacoes" ON observacoes FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_observacoes" ON observacoes FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_observacoes" ON observacoes FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_observacoes" ON observacoes FOR DELETE TO anon USING (false);
-
--- categorias_material
-CREATE POLICY "anon_select_categorias_material" ON categorias_material FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_categorias_material" ON categorias_material FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_categorias_material" ON categorias_material FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_categorias_material" ON categorias_material FOR DELETE TO anon USING (false);
-
--- subcategorias_material
-CREATE POLICY "anon_select_subcategorias_material" ON subcategorias_material FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_subcategorias_material" ON subcategorias_material FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_subcategorias_material" ON subcategorias_material FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_subcategorias_material" ON subcategorias_material FOR DELETE TO anon USING (false);
-
--- materias_disponiveis
-CREATE POLICY "anon_select_materias_disponiveis" ON materias_disponiveis FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_materias_disponiveis" ON materias_disponiveis FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_materias_disponiveis" ON materias_disponiveis FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_materias_disponiveis" ON materias_disponiveis FOR DELETE TO anon USING (false);
-
--- historico
-CREATE POLICY "anon_select_historico" ON historico FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_historico" ON historico FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_historico" ON historico FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_historico" ON historico FOR DELETE TO anon USING (false);
-
--- configuracao
-CREATE POLICY "anon_select_configuracao" ON configuracao FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_configuracao" ON configuracao FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_configuracao" ON configuracao FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_configuracao" ON configuracao FOR DELETE TO anon USING (false);
-
--- configuracao_geral
-CREATE POLICY "anon_select_configuracao_geral" ON configuracao_geral FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_configuracao_geral" ON configuracao_geral FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_configuracao_geral" ON configuracao_geral FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_configuracao_geral" ON configuracao_geral FOR DELETE TO anon USING (false);
-
--- conflitos
-CREATE POLICY "anon_select_conflitos" ON conflitos FOR SELECT TO anon USING (true);
-CREATE POLICY "anon_insert_conflitos" ON conflitos FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "anon_update_conflitos" ON conflitos FOR UPDATE TO anon USING (true);
-CREATE POLICY "anon_delete_conflitos" ON conflitos FOR DELETE TO anon USING (false);
-
-GRANT USAGE ON SCHEMA public TO anon;
-GRANT SELECT, INSERT, UPDATE ON
-    injetoras,
-    modelos_sapato,
-    materiais,
-    calcados,
-    injetora_modelos,
-    aquecimentos_modelo,
-    configuracoes_injecao,
-    parametros,
-    matriz_qualidade,
-    matrizes,
-    observacoes,
-    categorias_material,
-    subcategorias_material,
-    materias_disponiveis,
-    historico,
-    configuracao_geral
-TO anon;
-
+-- Proposital. RLS ligado + zero policy = "negar por padrão". Qualquer policy
+-- `USING (true)` para `anon` transforma a chave publicável em acesso total
+-- (leitura, gravação e exclusão) para qualquer pessoa que tenha o aplicativo.
+--
+-- Depois de rodar este schema, execute na ordem:
+--   supabase/migrations/20261208_fabrica_acesso.sql
+--   supabase/migrations/20261214_trava_acesso_fabrica.sql
+--
+-- NUNCA rode `20261130_restore_anon_sync.sql` (removida do repositório): ela
+-- reabria o banco inteiro para o papel `anon`.
 -- ============================================================================
 -- TEMPO REAL
 -- ============================================================================
@@ -594,76 +477,9 @@ BEGIN
 END $$;
 
 -- ============================================================================
--- COMENTÁRIO FINAL
+-- FIM
 -- ============================================================================
--- Tabelas criadas com RLS; não há login obrigatório no aplicativo.
-
--- ============================================================================
--- EXCLUSÃO DEFINITIVA (ver migration 20261203_exclusao_definitiva.sql)
--- ============================================================================
--- O app envia o aviso de exclusão (deletado_em) para os outros aparelhos e,
--- depois do prazo de segurança, apaga o registro de vez. Para isso o papel
--- `anon` precisa de DELETE nestas tabelas.
-GRANT DELETE ON
-    public.injetoras,
-    public.modelos_sapato,
-    public.materiais,
-    public.calcados,
-    public.injetora_modelos,
-    public.aquecimentos_modelo,
-    public.configuracoes_injecao,
-    public.parametros,
-    public.matriz_qualidade,
-    public.matrizes,
-    public.observacoes,
-    public.categorias_material,
-    public.subcategorias_material,
-    public.materias_disponiveis,
-    public.configuracao_geral
-TO anon;
-
-DROP POLICY IF EXISTS "anon_delete_injetoras" ON public.injetoras;
-CREATE POLICY "anon_delete_injetoras"
-    ON public.injetoras FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_modelos_sapato" ON public.modelos_sapato;
-CREATE POLICY "anon_delete_modelos_sapato"
-    ON public.modelos_sapato FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_materiais" ON public.materiais;
-CREATE POLICY "anon_delete_materiais"
-    ON public.materiais FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_calcados" ON public.calcados;
-CREATE POLICY "anon_delete_calcados"
-    ON public.calcados FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_injetora_modelos" ON public.injetora_modelos;
-CREATE POLICY "anon_delete_injetora_modelos"
-    ON public.injetora_modelos FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_aquecimentos_modelo" ON public.aquecimentos_modelo;
-CREATE POLICY "anon_delete_aquecimentos_modelo"
-    ON public.aquecimentos_modelo FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_configuracoes_injecao" ON public.configuracoes_injecao;
-CREATE POLICY "anon_delete_configuracoes_injecao"
-    ON public.configuracoes_injecao FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_parametros" ON public.parametros;
-CREATE POLICY "anon_delete_parametros"
-    ON public.parametros FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_matriz_qualidade" ON public.matriz_qualidade;
-CREATE POLICY "anon_delete_matriz_qualidade"
-    ON public.matriz_qualidade FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_matrizes" ON public.matrizes;
-CREATE POLICY "anon_delete_matrizes"
-    ON public.matrizes FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_observacoes" ON public.observacoes;
-CREATE POLICY "anon_delete_observacoes"
-    ON public.observacoes FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_categorias_material" ON public.categorias_material;
-CREATE POLICY "anon_delete_categorias_material"
-    ON public.categorias_material FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_subcategorias_material" ON public.subcategorias_material;
-CREATE POLICY "anon_delete_subcategorias_material"
-    ON public.subcategorias_material FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_materias_disponiveis" ON public.materias_disponiveis;
-CREATE POLICY "anon_delete_materias_disponiveis"
-    ON public.materias_disponiveis FOR DELETE TO anon USING (true);
-DROP POLICY IF EXISTS "anon_delete_configuracao_geral" ON public.configuracao_geral;
-CREATE POLICY "anon_delete_configuracao_geral"
-    ON public.configuracao_geral FOR DELETE TO anon USING (true);
+-- Tabelas criadas com RLS ligado e sem policies (nada acessível).
+-- O acesso é liberado só depois da migration 20261208_fabrica_acesso.sql.
+-- A migration 20261214_trava_acesso_fabrica.sql reaplica a trava, caso alguém
+-- tenha rodado um SQL antigo que reabria o papel `anon`.
