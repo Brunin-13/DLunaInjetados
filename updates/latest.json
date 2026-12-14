@@ -1,9 +1,9 @@
 {
-  "version": "1.9.2.8",
-  "build_number": 35,
-  "sha256": "b4b960e1147ac9b73b522c43602998f9bd5fa719e9634588b8510a074eb141c9",
+  "version": "1.10.1",
+  "build_number": 37,
+  "sha256": "d0e4fca2892257511eb7f1346fb95c72da2b409cafcfb135f3379824542d755b",
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Novo tour completo do aplicativo, histórico com detalhes em tela cheia, máquina opcional na classificação, peso junto aos valores e setas para trocar de numeração. Corrige o app vazio depois de entrar na fábrica, a sincronização e protege os dados nas atualizações."
+  "release_notes": "Copiar configuração entre máquinas e várias numerações de uma vez, tags de função da equipe (Chefe, Misturador e Auxiliar), Área Admin com registro de ações, revogação de aparelho no servidor, equipe e presença em tempo real, backup diário testado, retenção ajustável, aviso de privacidade, manutenção da sincronização e central de atualizações. Também corrige sincronização, votos, migração, leitura por imagem e desvinculação de modelos. Em Configurações → Atualizações, uma bolinha laranja avisa quando há versão nova."
 }
