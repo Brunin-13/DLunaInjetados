@@ -7,10 +7,15 @@
 # `linguist-detectable=false` = não entra na contagem de linguagens.
 # `linguist-vendored=true`    = biblioteca de terceiros copiada para o projeto.
 
-# Boilerplate gerado por `flutter create` para desktop/web (C++, CMake, HTML)
+# Cascas das plataformas geradas por `flutter create` (C++, CMake, HTML,
+# Swift, Kotlin, Obj-C). Continuam versionadas e aparecem normalmente em
+# diffs/PRs — só não entram na contagem de linguagens.
 windows/** linguist-detectable=false
 linux/**   linguist-detectable=false
 web/**     linguist-detectable=false
+ios/**     linguist-detectable=false
+macos/**   linguist-detectable=false
+android/** linguist-detectable=false
 
 # Plugin copiado para dentro do projeto (C++/CMake/Dart de terceiros)
 third_party/** linguist-vendored=true linguist-detectable=false
