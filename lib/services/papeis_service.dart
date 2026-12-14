@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/funcao_membro.dart';
 import '../utils/log_seguro.dart';
 import 'db_service.dart';
 
@@ -9,15 +10,21 @@ class MembroFabrica {
     required this.userId,
     required this.nome,
     required this.papel,
+    this.funcao,
     this.criadoEm,
   });
 
   final String userId;
   final String nome;
   final String papel;
+
+  /// Tag de função (`chefe`, `misturador`, `auxiliar`) ou `null`.
+  final String? funcao;
   final DateTime? criadoEm;
 
   bool get admin => papel == 'admin';
+
+  FuncaoMembro? get funcaoMembro => FuncaoMembro.porId(funcao);
 }
 
 /// Papéis da fábrica: administrador e operador.
@@ -35,6 +42,9 @@ class PapeisService {
   /// Sem isso, em um aparelho usado por duas pessoas, a segunda herdaria o
   /// "administrador" da primeira ao entrar sem internet.
   static const String chaveDono = 'papel_usuario_id';
+
+  static const String chaveFuncao = 'funcao_usuario';
+  static const String chaveFuncaoDono = 'funcao_usuario_id';
 
   static const String admin = 'admin';
   static const String operador = 'operador';
@@ -69,6 +79,30 @@ class PapeisService {
     await DbService.instance.salvarConfiguracao(chaveDono, userId);
   }
 
+  /// Tag de função confirmada para a conta atual, ou `null`.
+  ///
+  /// Como o papel, a cópia local é amarrada à conta: em aparelho compartilhado,
+  /// ninguém herda a tag da pessoa anterior.
+  static Future<String?> funcao() async {
+    final atual = await DbService.instance.usuarioAtualId();
+    if (atual == null) return null;
+    if (!await donoFuncaoEh(atual)) return null;
+    final salvo = await DbService.instance.lerConfiguracao(chaveFuncao);
+    return FuncaoMembro.porId(salvo)?.id;
+  }
+
+  static Future<bool> donoFuncaoEh(String userId) async {
+    final dono = await DbService.instance.lerConfiguracao(chaveFuncaoDono);
+    return dono != null && dono.trim() == userId;
+  }
+
+  /// Grava a tag junto com a conta dona dela. `null` limpa a tag.
+  static Future<void> salvarFuncao(String? funcao, String userId) async {
+    final valor = FuncaoMembro.porId(funcao)?.id ?? '';
+    await DbService.instance.salvarConfiguracao(chaveFuncao, valor);
+    await DbService.instance.salvarConfiguracao(chaveFuncaoDono, userId);
+  }
+
   static Future<bool> souAdmin() async => (await papel()) == admin;
 
   /// Reconfirma o papel no servidor e atualiza a cópia local.
@@ -79,14 +113,28 @@ class PapeisService {
     if (usuario == null) return papel();
 
     try {
-      final linha = await Supabase.instance.client
-          .from('membros')
-          .select('papel')
-          .eq('user_id', usuario.id)
-          .maybeSingle();
+      Map<String, dynamic>? linha;
+      try {
+        linha = await Supabase.instance.client
+            .from('membros')
+            .select('papel, funcao')
+            .eq('user_id', usuario.id)
+            .maybeSingle();
+      } on PostgrestException catch (erro) {
+        // Coluna `funcao` ainda não existe: confirma só o papel.
+        if (erro.code != 'PGRST204' && erro.code != '42703') rethrow;
+        linha = await Supabase.instance.client
+            .from('membros')
+            .select('papel')
+            .eq('user_id', usuario.id)
+            .maybeSingle();
+      }
       if (linha != null) {
         final valor = linha['papel'] == admin ? admin : operador;
         await salvarPapel(valor, usuario.id);
+        if (linha.containsKey('funcao')) {
+          await salvarFuncao(linha['funcao']?.toString(), usuario.id);
+        }
         return valor;
       }
     } on PostgrestException catch (erro) {
@@ -108,14 +156,27 @@ class PapeisService {
       membros = List<Map<String, dynamic>>.from(
         await cliente
             .from('membros')
-            .select('user_id, papel, criado_em')
+            .select('user_id, papel, funcao, criado_em')
             .order('criado_em'),
       );
     } on PostgrestException catch (erro) {
       if (erro.code == 'PGRST204' || erro.code == '42703') {
-        membros = List<Map<String, dynamic>>.from(
-          await cliente.from('membros').select('user_id, criado_em'),
-        );
+        try {
+          membros = List<Map<String, dynamic>>.from(
+            await cliente
+                .from('membros')
+                .select('user_id, papel, criado_em')
+                .order('criado_em'),
+          );
+        } on PostgrestException catch (erroPapel) {
+          if (erroPapel.code == 'PGRST204' || erroPapel.code == '42703') {
+            membros = List<Map<String, dynamic>>.from(
+              await cliente.from('membros').select('user_id, criado_em'),
+            );
+          } else {
+            rethrow;
+          }
+        }
       } else {
         rethrow;
       }
@@ -140,6 +201,7 @@ class PapeisService {
         userId: id,
         nome: nome,
         papel: linha['papel'] == admin ? admin : operador,
+        funcao: FuncaoMembro.porId(linha['funcao']?.toString())?.id,
         criadoEm: DateTime.tryParse('${linha['criado_em'] ?? ''}')?.toLocal(),
       );
     }).toList();
@@ -159,6 +221,17 @@ class PapeisService {
         'p_user': userId,
         'p_papel': novoPapel == admin ? admin : operador,
       },
+    );
+  }
+
+  /// Define a tag de função (`chefe`, `misturador`, `auxiliar`) do membro.
+  ///
+  /// `null` remove a tag. Só o administrador consegue; a regra vale no RPC.
+  static Future<void> alterarFuncao(String userId, String? funcao) async {
+    final valor = FuncaoMembro.porId(funcao)?.id;
+    await Supabase.instance.client.rpc(
+      'definir_funcao',
+      params: {'p_user': userId, 'p_funcao': valor},
     );
   }
 

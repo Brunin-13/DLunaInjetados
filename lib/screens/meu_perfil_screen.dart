@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/funcao_membro.dart';
 import '../services/db_service.dart';
 import '../services/papeis_service.dart';
 import '../services/perfil_service.dart';
+import '../widgets/chip_funcao.dart';
 
 /// Perfil da conta logada: mostra o e-mail de acesso e permite ajustar o nome
 /// que aparece nas anotações, votos e registros.
@@ -20,6 +22,7 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
   final _nomeController = TextEditingController();
   String? _email;
   String _papel = PapeisService.operador;
+  String? _funcao;
   String _nomeOriginal = '';
   bool _pendente = false;
   bool _carregando = true;
@@ -53,7 +56,13 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
       // Sem sessão/Supabase: mostra o que houver no aparelho.
     }
     final pendente = await PerfilService.temPendente();
+    try {
+      await PapeisService.atualizarDoServidor();
+    } catch (_) {
+      // Sem rede: usa a cópia local confirmada para esta conta.
+    }
     final papel = await PapeisService.papel();
+    final funcao = await PapeisService.funcao();
     if (!mounted) return;
     setState(() {
       _nomeController.text = nome;
@@ -61,6 +70,7 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
       _email = email;
       _pendente = pendente;
       _papel = papel;
+      _funcao = funcao;
       _carregando = false;
     });
   }
@@ -192,6 +202,7 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
     final nome = _nomeController.text.trim();
     final inicial = nome.isEmpty ? '?' : nome.characters.first.toUpperCase();
     final admin = _papel == PapeisService.admin;
+    final funcao = FuncaoMembro.porId(_funcao);
 
     return Column(
       children: [
@@ -225,16 +236,34 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
           ),
         ],
         const SizedBox(height: 10),
-        Chip(
-          avatar: Icon(
-            admin
-                ? Icons.admin_panel_settings_rounded
-                : Icons.badge_outlined,
-            size: 18,
-          ),
-          label: Text(admin ? 'Administrador' : 'Operador'),
-          visualDensity: VisualDensity.compact,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            Chip(
+              avatar: Icon(
+                admin
+                    ? Icons.admin_panel_settings_rounded
+                    : Icons.badge_outlined,
+                size: 18,
+              ),
+              label: Text(admin ? 'Administrador' : 'Operador'),
+              visualDensity: VisualDensity.compact,
+            ),
+            if (funcao != null) ChipFuncao(funcao: funcao),
+          ],
         ),
+        if (funcao == null) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Sem tag de função definida pelo administrador.',
+            textAlign: TextAlign.center,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
+          ),
+        ],
       ],
     );
   }
@@ -297,7 +326,8 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
               _linhaInformacao(
                 icone: Icons.cloud_off_rounded,
                 cor: cores.tertiary,
-                texto: 'Salvo no aparelho. Aguardando conexão para enviar à '
+                texto:
+                    'Salvo no aparelho. Aguardando conexão para enviar à '
                     'nuvem.',
                 acao: TextButton(
                   onPressed: _enviandoPendente ? null : _enviarPendente,
@@ -335,9 +365,9 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               texto,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: cores.onSurfaceVariant,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
             ),
           ),
         ),
@@ -367,9 +397,9 @@ class _MeuPerfilScreenState extends State<MeuPerfilScreen> {
             child: Text(
               'O nome oficial fica na tabela perfis do banco e vale para todos '
               'os aparelhos. O administrador também pode ajustar por lá.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: cores.onSurfaceVariant,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
             ),
           ),
         ],

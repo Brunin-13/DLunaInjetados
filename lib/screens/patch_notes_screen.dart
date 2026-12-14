@@ -12,6 +12,18 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.10.1',
+      build: 37,
+      data: '14/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Tags de função na equipe: Chefe, Misturador e Auxiliar. O '
+              'administrador escolhe a tag de cada membro em Usuários e '
+              'aparelhos; ela aparece ao lado do nome e no Meu Perfil.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.10.0',
       build: 36,
       data: '14/12/2026',

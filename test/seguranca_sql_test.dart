@@ -18,6 +18,7 @@ void main() {
   final limites = ler('supabase/migrations/20261217_mural_limites.sql');
   final revogacao = ler('supabase/migrations/20261217_revogacao_aparelho.sql');
   final votos = ler('supabase/migrations/20261218_votos_comentarios.sql');
+  final funcao = ler('supabase/migrations/20261219_funcao_membros.sql');
   final manifesto = ler('android/app/src/main/AndroidManifest.xml');
 
   test('o histórico é append-only no banco', () {
@@ -67,6 +68,20 @@ void main() {
     ]) {
       expect(limites, contains("'$tag'"), reason: 'tag ausente: $tag');
     }
+  });
+
+  test('a tag de função é fechada e só o administrador altera', () {
+    expect(funcao, contains('membros_funcao_check'));
+    for (final tag in ['chefe', 'misturador', 'auxiliar']) {
+      expect(funcao, contains("'$tag'"), reason: 'tag ausente: $tag');
+    }
+    expect(funcao, contains('funcao IS NULL'));
+    expect(
+      funcao,
+      contains('CREATE OR REPLACE FUNCTION public.definir_funcao'),
+    );
+    expect(funcao, contains('IF NOT public.eh_admin()'));
+    expect(funcao, contains('FROM anon, public'));
   });
 
   test('o backup do Android está desligado e com regras explícitas', () {

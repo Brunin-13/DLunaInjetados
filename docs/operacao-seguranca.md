@@ -18,6 +18,7 @@ Aplique no SQL Editor, nesta ordem, e só depois de as anteriores estarem OK:
 | `20261217_mural_limites.sql` | Limite de 2.000 caracteres e lista fechada de tags. |
 | `20261217_revogacao_aparelho.sql` | Revogação de aparelho vale na API: sessão guardada, `tem_acesso()` nega e `auth.sessions` é encerrada. |
 | `20261218_votos_comentarios.sql` | Votos e comentários em tabela própria, autor carimbado; JSON de `observacoes` só de leitura (recalculado pelo banco). |
+| `20261219_funcao_membros.sql` | Tags de função **Chefe**, **Misturador** e **Auxiliar**; RPC `definir_funcao` restrito ao administrador. |
 
 Reaplicar `20261214_trava_acesso_fabrica.sql` é seguro: ela já trata o
 histórico como append-only.

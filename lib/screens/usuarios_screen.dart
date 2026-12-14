@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/funcao_membro.dart';
 import '../services/dispositivo_service.dart';
 import '../services/papeis_service.dart';
+import '../widgets/chip_funcao.dart';
 
 /// Aba administrativa: membros, papéis e aparelhos autorizados.
 class UsuariosScreen extends StatefulWidget {
@@ -78,50 +80,124 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: CircleAvatar(
-                child: Text(
-                  membro.nome.isEmpty ? '?' : membro.nome[0].toUpperCase(),
-                ),
-              ),
-              title: Text(membro.nome),
-              subtitle: Text(membro.admin ? 'Administrador' : 'Operador'),
-            ),
-            const Divider(height: 1),
-            if (!membro.admin)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                leading: const Icon(Icons.admin_panel_settings_rounded),
-                title: const Text('Tornar administrador'),
-                subtitle: const Text(
-                  'Pode gerenciar membros, aparelhos e backups.',
+                leading: CircleAvatar(
+                  child: Text(
+                    membro.nome.isEmpty ? '?' : membro.nome[0].toUpperCase(),
+                  ),
                 ),
-                onTap: () => Navigator.pop(context, 'admin'),
-              )
-            else
+                title: Text(membro.nome),
+                subtitle: Text(
+                  '${membro.admin ? 'Administrador' : 'Operador'}'
+                  '${membro.funcaoMembro == null ? '' : ' · ${membro.funcaoMembro!.rotulo}'}',
+                ),
+              ),
+              const Divider(height: 1),
+              if (!membro.admin)
+                ListTile(
+                  leading: const Icon(Icons.admin_panel_settings_rounded),
+                  title: const Text('Tornar administrador'),
+                  subtitle: const Text(
+                    'Pode gerenciar membros, aparelhos e backups.',
+                  ),
+                  onTap: () => Navigator.pop(context, 'admin'),
+                )
+              else
+                ListTile(
+                  leading: const Icon(Icons.person_rounded),
+                  title: const Text('Tornar operador'),
+                  subtitle: const Text(
+                    'Continua adicionando e editando, sem a área administrativa.',
+                  ),
+                  onTap: () => Navigator.pop(context, 'operador'),
+                ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.sell_outlined,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Tag do membro',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final funcao in FuncaoMembro.values)
+                ListTile(
+                  leading: Icon(funcao.icone, color: funcao.cor),
+                  title: Text(funcao.rotulo),
+                  trailing: membro.funcao == funcao.id
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(context, 'funcao:${funcao.id}'),
+                ),
+              if (membro.funcao != null)
+                ListTile(
+                  leading: const Icon(Icons.label_off_outlined),
+                  title: const Text('Remover tag'),
+                  onTap: () => Navigator.pop(context, 'funcao:'),
+                ),
+              const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.person_rounded),
-                title: const Text('Tornar operador'),
+                leading: const Icon(Icons.person_remove_rounded),
+                title: const Text('Remover da fábrica'),
                 subtitle: const Text(
-                  'Continua adicionando e editando, sem a área administrativa.',
+                  'A conta perde o acesso. Os dados que ela criou continuam.',
                 ),
-                onTap: () => Navigator.pop(context, 'operador'),
+                onTap: () => Navigator.pop(context, 'remover'),
               ),
-            ListTile(
-              leading: const Icon(Icons.person_remove_rounded),
-              title: const Text('Remover da fábrica'),
-              subtitle: const Text(
-                'A conta perde o acesso. Os dados que ela criou continuam.',
-              ),
-              onTap: () => Navigator.pop(context, 'remover'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
     if (acao == null || !mounted) return;
+
+    if (acao.startsWith('funcao:')) {
+      final id = acao.substring('funcao:'.length);
+      setState(() => _carregando = true);
+      try {
+        await PapeisService.alterarFuncao(
+          membro.userId,
+          id.isEmpty ? null : id,
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              id.isEmpty
+                  ? 'Tag removida.'
+                  : 'Tag atualizada para '
+                        '${FuncaoMembro.porId(id)?.rotulo ?? id}.',
+            ),
+          ),
+        );
+        await _carregar();
+      } catch (erro) {
+        if (!mounted) return;
+        setState(() => _carregando = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível alterar a tag: $erro')),
+        );
+      }
+      return;
+    }
 
     if (acao == 'remover') {
       final confirmar = await showDialog<bool>(
@@ -298,6 +374,14 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
+          const SizedBox(height: 4),
+          Text(
+            'A tag identifica a função na fábrica (Chefe, Misturador ou '
+            'Auxiliar) e aparece no Meu Perfil de cada pessoa.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
+          ),
           const SizedBox(height: 8),
           for (final membro in _membros)
             Card(
@@ -314,7 +398,22 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   ),
                 ),
                 title: Text(membro.nome),
-                subtitle: Text(membro.admin ? 'Administrador' : 'Operador'),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(membro.admin ? 'Administrador' : 'Operador'),
+                      if (membro.funcaoMembro != null)
+                        ChipFuncao(
+                          funcao: membro.funcaoMembro!,
+                          compacto: true,
+                        ),
+                    ],
+                  ),
+                ),
                 trailing: Chip(
                   avatar: Icon(
                     membro.admin

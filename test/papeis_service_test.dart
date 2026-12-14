@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:producao_calcados/models/funcao_membro.dart';
 import 'package:producao_calcados/services/db_service.dart';
 import 'package:producao_calcados/services/papeis_service.dart';
 
@@ -62,5 +63,30 @@ void main() {
     await DbService.instance.definirUsuarioAtual(null);
 
     expect(await PapeisService.papel(), PapeisService.admin);
+  });
+
+  test(
+    'a tag de função guardada vale só para a conta que a confirmou',
+    () async {
+      await DbService.instance.definirUsuarioAtual('conta-chefe');
+      await PapeisService.salvarFuncao(FuncaoMembro.chefe.id, 'conta-chefe');
+
+      expect(await PapeisService.funcao(), FuncaoMembro.chefe.id);
+
+      // Outra pessoa no mesmo aparelho não herda a tag da anterior.
+      await DbService.instance.definirUsuarioAtual('conta-auxiliar');
+      expect(await PapeisService.funcao(), isNull);
+
+      await PapeisService.salvarFuncao(null, 'conta-auxiliar');
+      expect(await PapeisService.funcao(), isNull);
+    },
+  );
+
+  test('as três tags de função são reconhecidas pelo id', () {
+    expect(FuncaoMembro.porId('CHEFE'), FuncaoMembro.chefe);
+    expect(FuncaoMembro.porId(' misturador '), FuncaoMembro.misturador);
+    expect(FuncaoMembro.porId('auxiliar'), FuncaoMembro.auxiliar);
+    expect(FuncaoMembro.porId(null), isNull);
+    expect(FuncaoMembro.porId('inventada'), isNull);
   });
 }
