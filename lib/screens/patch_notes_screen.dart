@@ -12,6 +12,86 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.10.0',
+      build: 36,
+      data: '14/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          'Copiar configuração entre máquinas: o botão de copiar no topo da '
+              'máquina abre um painel com todos os modelos, as numerações e os '
+              'valores. Dá para copiar um modelo ou tudo de uma vez para outra '
+              'máquina que compartilhe o mesmo modelo.',
+          'Copiar várias numerações de uma vez: no painel de uma numeração, '
+              'selecione quantas quiser ou toque em "Todas". Cada uma vai para '
+              'a mesma numeração na máquina de destino, em uma única operação.',
+          'Área Admin: nova central para administradores com membros, papéis, '
+              'aparelhos, backup, armazenamento e registro de ações.',
+          'Registro de ações: mostra quem trocou papel, removeu membro, '
+              'autorizou ou revogou um aparelho, com data e contexto.',
+          'Revogação de aparelho de verdade: ao revogar, a sessão é encerrada '
+              'no servidor e o aparelho deixa de ler e gravar na nuvem. Ao '
+              'abrir o app, ele mostra a tela de acesso revogado.',
+          'Equipe em tempo real em Mais → Usuários: status, último sincronismo, '
+              'alterações do dia e atividade recente de cada membro.',
+          'Presença automática: o app envia um sinal a cada 60 segundos, fica '
+              'Ausente após 10 minutos sem uso e Offline após 10 minutos sem '
+              'sinal. Quem escolhe Invisível aparece como Offline para os outros.',
+          'Backup diário testado: o app guarda as 7 cópias mais recentes, testa '
+              'a restauração e permite voltar a uma cópia anterior.',
+          'Armazenamento e retenção: prazos ajustáveis para histórico, mural e '
+              'registros excluídos, sem apagar nada que ainda não subiu.',
+          'Privacidade: aviso interno explica o que é guardado, para quê, por '
+              'quanto tempo e quem vê, além dos direitos da equipe (LGPD).',
+          'Manutenção da sincronização: uma tela mostra o que está pendente e '
+              'permite tentar de novo sem esperar o próximo ciclo.',
+          'Central de atualizações: instalação e notas de versão reunidas em um '
+              'só lugar, com conferência do SHA-256 antes de instalar.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Corrige o app abrir vazio depois de entrar com o código da fábrica '
+              'em uma conta nova: o vínculo é conferido e a carga completa é '
+              'refeita.',
+          'Corrige a sincronização: registros pendentes não ficam mais presos e '
+              'um registro problemático não bloqueia os demais.',
+          'Dados antigos da nuvem não sobrescrevem mais os novos, e alterações '
+              'feitas sem internet não geram mais conflito falso.',
+          'Corrige os votos das Anotações: quem votou antes de entrar na conta '
+              'mantém o voto, sem aparecer votando duas vezes.',
+          'Corrige contadores e cadastros que mostravam "FormatException" ao '
+              'abrir painel, ficha ou importação com dados antigos incompletos.',
+          'Corrige a migração do banco, que podia ser pulada em instalações '
+              'antigas; o app refaz as tabelas que faltarem.',
+          'Corrige a leitura por imagem para não confundir códigos de modelo '
+              'com dosagem e para aproveitar o que conseguiu ler quando uma '
+              'célula falha.',
+          'Corrige fichas técnicas com texto corrompido, que derrubavam a '
+              'sincronização inteira.',
+          'Corrige desvincular um modelo da máquina deixando registros soltos; '
+              'agora a exclusão é feita por inteiro.',
+          'Atualização recusada quando o manifesto não traz o SHA-256 do APK, '
+              'em vez de instalar um arquivo sem conferência.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Configurações → Atualizações mostra uma bolinha laranja ao lado da '
+              'seta quando existe versão publicada mais nova que a instalada.',
+          'Painel: os parâmetros por numeração ficam recolhidos por padrão, '
+              'deixando a visão geral mais limpa.',
+          'Menu Mais reorganizado, com Histórico logo abaixo de Anotações e as '
+              'telas de administração agrupadas.',
+          'Histórico: tocar em uma alteração abre o detalhe campo por campo, '
+              'com valor antigo, valor novo, autor e local.',
+          'Valores: não é possível sair da tela nem trocar de numeração sem '
+              'salvar ou confirmar que quer descartar as alterações.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'Botão separado de peso na lista de numerações (o peso fica em '
+              'Valores).',
+          'Guia antigo de 5 passos do "Como usar o aplicativo", substituído '
+              'pelo tour completo.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.9.2.8',
       build: 35,
       data: '09/12/2026',

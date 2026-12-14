@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/injetora.dart';
 import '../config/unidades.dart';
 import 'aquecimento_modelos_screen.dart';
+import 'copiar_maquina_sheet.dart';
 import 'modelos_da_injetora_screen.dart';
 import 'parametros_categoria_screen.dart';
 
@@ -37,11 +38,27 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
     }
   }
 
+  Future<void> _abrirCopiaEntreMaquinas() async {
+    await mostrarCopiarEntreMaquinas(
+      context: context,
+      injetora: widget.injetora,
+    );
+    if (!mounted) return;
+    setState(() => _versaoParametros++);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.injetora.nome),
+        actions: [
+          IconButton(
+            tooltip: 'Copiar configurações para outra máquina',
+            icon: const Icon(Icons.copy_all_rounded),
+            onPressed: _abrirCopiaEntreMaquinas,
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
@@ -58,6 +75,7 @@ class _InjetoraDetalheScreenState extends State<InjetoraDetalheScreen>
         controller: _tabController,
         children: [
           ModelosDaInjetoraScreen(
+            key: ValueKey('modelos-$_versaoParametros'),
             injetora: widget.injetora,
             onModelosAtualizados: _atualizarModelosDaInjetora,
           ),

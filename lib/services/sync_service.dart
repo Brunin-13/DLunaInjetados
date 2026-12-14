@@ -16,31 +16,15 @@ import '../models/registro_matriz.dart';
 import '../models/matriz.dart';
 import '../models/observacao.dart';
 import '../models/categoria_material.dart';
+import '../models/historico.dart';
+import '../utils/log_seguro.dart';
 import 'db_service.dart';
-import 'identidade_usuario.dart';
+import 'retencao_service.dart';
 
 // Timeout de 10 segundos nas chamadas ao Supabase.
 const Duration _supabaseTimeout = Duration(seconds: 10);
 
 const _uuid = Uuid();
-
-/// Decide quais votos manter ao aplicar uma anotação vinda da nuvem.
-///
-/// Se a nuvem devolveu um mapa vazio e o registro remoto não é mais novo que o
-/// local, o voto local é preservado. Isso evita perder o voto enquanto a
-/// coluna `votos_usuarios` ainda não existe no Supabase (migração pendente).
-@visibleForTesting
-Map<String, int> votosPreservadosNoSync({
-  required Map<String, int> votosRemotos,
-  required Map<String, int> votosLocais,
-  required int atualizadoRemoto,
-  required int atualizadoLocal,
-}) {
-  if (votosRemotos.isNotEmpty) return votosRemotos;
-  if (votosLocais.isEmpty) return votosRemotos;
-  if (atualizadoRemoto > atualizadoLocal) return votosRemotos;
-  return votosLocais;
-}
 
 const _tabelasSincronizaveis = {
   'injetoras',
@@ -93,6 +77,14 @@ class SyncService {
       'WHERE sincronizado = 0 AND deletado_em IS NULL',
     );
     total += (historico.first['total'] as num?)?.toInt() ?? 0;
+    for (final tabela in const [
+      'observacao_votos_pendentes',
+      'observacao_comentarios_pendentes',
+      'observacao_comentarios_removidos',
+    ]) {
+      final linhas = await db.rawQuery('SELECT COUNT(*) AS total FROM $tabela');
+      total += (linhas.first['total'] as num?)?.toInt() ?? 0;
+    }
     return total;
   }
 
@@ -109,6 +101,12 @@ class SyncService {
 
   // Chave usada na tabela configuracao para guardar o último sync.
   static const String _chaveUltimoSync = 'ultimo_sync';
+
+  /// Marcador usado enquanto registros vindos da nuvem são gravados.
+  ///
+  /// O gatilho local de criador ignora esse período: sem isso, o primeiro
+  /// aparelho que baixasse a fábrica apareceria como dono de todos os dados.
+  static const String _chaveAplicandoNuvem = 'aplicando_nuvem';
 
   // Marca que a carga completa (com banco local vazio) já foi tentada.
   static const String _chaveCargaCompleta = 'carga_completa_feita';
@@ -127,9 +125,6 @@ class SyncService {
   // Tamanho de cada página ao baixar da nuvem. O Supabase devolve no máximo
   // 1000 linhas por consulta; paginar evita perder registros em silêncio.
   static const int _tamanhoPaginaNuvem = 500;
-
-  // Histórico já enviado à nuvem acima deste prazo pode sair do aparelho.
-  static const Duration _retencaoHistoricoLocal = Duration(days: 90);
 
   // ============================================================================
   // SINCRONIZAÇÃO COMPLETA (duas etapas)
@@ -219,10 +214,10 @@ class SyncService {
                   'aguardando resolução',
       };
     } on Exception catch (e) {
-      debugPrint('Sincronização pendente: $e');
+      LogSeguro.erro('Sincronização pendente', e);
       return {'sucesso': false, 'mensagem': _mensagemFalha(e)};
     } catch (e) {
-      debugPrint('Sincronização pendente: $e');
+      LogSeguro.erro('Sincronização pendente', e);
       return {'sucesso': false, 'mensagem': _mensagemFalha(e)};
     }
   }
@@ -365,6 +360,9 @@ class SyncService {
       await _enviarRegistro('observacoes', observacao);
     }
 
+    // Votos e comentários vão por RPC, com autor carimbado no servidor.
+    await _sincronizarAcoesMural(db);
+
     // --- Categorias de materiais ---
     final categoriasPendentes = await db.query(
       'categorias_material',
@@ -420,7 +418,10 @@ class SyncService {
         EXISTS(
           SELECT 1 FROM historico
           WHERE sincronizado = 0 AND deletado_em IS NULL
-        ) AS pendente
+        ) OR
+        EXISTS(SELECT 1 FROM observacao_votos_pendentes) OR
+        EXISTS(SELECT 1 FROM observacao_comentarios_pendentes) OR
+        EXISTS(SELECT 1 FROM observacao_comentarios_removidos) AS pendente
     ''');
     return resultado.first['pendente'] == 1;
   }
@@ -445,7 +446,7 @@ class SyncService {
           codigo == 'PGRST204' ||
           erro.message.toLowerCase().contains('does not exist');
       if (!dadoInvalido) rethrow;
-      debugPrint('Registro não enviado ($tabela): ${erro.message}');
+      LogSeguro.erro('Registro não enviado ()', erro);
     }
   }
 
@@ -502,7 +503,8 @@ class SyncService {
       }
 
       final dadosParaNuvem = Map<String, dynamic>.from(registro)
-        ..remove('sincronizado');
+        ..remove('sincronizado')
+        ..remove('criado_por');
 
       try {
         await Supabase.instance.client
@@ -565,15 +567,20 @@ class SyncService {
       }
     }
 
-    // Remove campos internos locais antes de enviar
+    // Remove campos internos locais antes de enviar. `criado_por` é carimbado
+    // pelo banco (trigger com `auth.uid()`), então nunca sai do aparelho.
     final dadosParaNuvem = Map<String, dynamic>.from(registro)
-      ..remove('sincronizado');
+      ..remove('sincronizado')
+      ..remove('criado_por');
 
-    // Votos são um mapa por pessoa: enviar o mapa inteiro sobrescreveria o
-    // voto que outro aparelho gravou enquanto este estava offline. Junta a
-    // versão da nuvem com a local (a local vence para o mesmo usuário).
+    // Votos e comentários não vão no JSON da anotação: o servidor os grava em
+    // tabela própria, com autor, pelas RPCs de `_sincronizarAcoesMural`.
     if (tabela == 'observacoes') {
-      await _mesclarVotosNaNuvem(dadosParaNuvem, id);
+      dadosParaNuvem
+        ..remove('votos_usuarios')
+        ..remove('votos_positivos')
+        ..remove('votos_negativos')
+        ..remove('comentarios');
     }
 
     try {
@@ -584,22 +591,7 @@ class SyncService {
             .timeout(_supabaseTimeout);
       }
 
-      try {
-        await enviar(dadosParaNuvem);
-      } on PostgrestException catch (erro) {
-        // Enquanto a migração que cria a coluna não roda no Supabase, o
-        // servidor recusa o campo novo. Envia sem ele para não travar o sync.
-        final colunaAusente =
-            erro.code == 'PGRST204' ||
-            erro.message.toLowerCase().contains('votos_usuarios');
-        if (tabela != 'observacoes' ||
-            !dadosParaNuvem.containsKey('votos_usuarios') ||
-            !colunaAusente) {
-          rethrow;
-        }
-        dadosParaNuvem.remove('votos_usuarios');
-        await enviar(dadosParaNuvem);
-      }
+      await enviar(dadosParaNuvem);
 
       // Sucesso: marca como sincronizado localmente e mantém o carimbo que foi
       // para a nuvem (não o horário do envio).
@@ -616,42 +608,134 @@ class SyncService {
     }
   }
 
-  /// Junta os votos locais com os que já estão na nuvem antes de enviar.
+  /// Envia votos e comentários pendentes pelas RPCs que carimbam o autor.
   ///
-  /// O voto do próprio usuário é a única entrada que este aparelho pode ter
-  /// removido localmente. Quando a versão local é mais nova, o voto remoto
-  /// dele é descartado — assim "descurtir" não volta no próximo sync.
-  Future<void> _mesclarVotosNaNuvem(
-    Map<String, dynamic> dados,
-    dynamic id,
-  ) async {
-    if (id == null || !dados.containsKey('votos_usuarios')) return;
-    try {
-      final remoto = await _buscarRegistroNuvem('observacoes', id);
-      if (remoto == null) return;
-      final votosRemotos = Map<String, int>.from(
-        Observacao.decodeVotosUsuarios(remoto['votos_usuarios']),
-      );
-      if (votosRemotos.isEmpty) return;
+  /// A fila local continua valendo offline. Cada item só sai quando o servidor
+  /// confirma; erro definitivo (anotação apagada, comentário que não é seu) sai
+  /// também, para não travar a sincronização para sempre.
+  Future<void> _sincronizarAcoesMural(Database db) async {
+    final cliente = Supabase.instance.client;
 
-      final localEm = dados['atualizado_em'];
-      final remotoEm = remoto['atualizado_em'];
-      if (localEm is num && remotoEm is num && localEm > remotoEm) {
-        final usuarioAtual = await IdentidadeUsuario.obter();
-        votosRemotos.remove(usuarioAtual);
+    final votos = await db.query('observacao_votos_pendentes');
+    for (final voto in votos) {
+      final id = voto['observacao_id']?.toString() ?? '';
+      if (id.isEmpty) {
+        await db.delete('observacao_votos_pendentes');
+        continue;
       }
-
-      final votosLocais = Observacao.decodeVotosUsuarios(
-        dados['votos_usuarios'],
-      );
-      dados['votos_usuarios'] = Observacao.encodeVotosUsuarios({
-        ...votosRemotos,
-        ...votosLocais,
-      });
-    } catch (erro) {
-      // Sem os votos remotos, envia o local: nunca impede a sincronização.
-      debugPrint('Votos remotos não mesclados: $erro');
+      try {
+        await cliente
+            .rpc(
+              'votar_observacao',
+              params: {
+                'p_id': id,
+                'p_voto': (voto['voto'] as num?)?.toInt() ?? 0,
+              },
+            )
+            .timeout(_supabaseTimeout);
+        await db.delete(
+          'observacao_votos_pendentes',
+          where: 'observacao_id = ?',
+          whereArgs: [id],
+        );
+      } on PostgrestException catch (erro) {
+        if (_funcaoMuralAusente(erro)) return;
+        if (erro.code == '22023') {
+          // A anotação não existe mais na nuvem.
+          await db.delete(
+            'observacao_votos_pendentes',
+            where: 'observacao_id = ?',
+            whereArgs: [id],
+          );
+          continue;
+        }
+        rethrow;
+      }
     }
+
+    final comentarios = await db.query('observacao_comentarios_pendentes');
+    for (final comentario in comentarios) {
+      final observacaoId = comentario['observacao_id']?.toString() ?? '';
+      final comentarioId = comentario['comentario_id']?.toString() ?? '';
+      if (observacaoId.isEmpty || comentarioId.isEmpty) {
+        await db.delete('observacao_comentarios_pendentes');
+        continue;
+      }
+      try {
+        await cliente
+            .rpc(
+              'comentar_observacao',
+              params: {
+                'p_id': observacaoId,
+                'p_comentario_id': comentarioId,
+                'p_texto': comentario['texto']?.toString() ?? '',
+              },
+            )
+            .timeout(_supabaseTimeout);
+        await db.delete(
+          'observacao_comentarios_pendentes',
+          where: 'observacao_id = ? AND comentario_id = ?',
+          whereArgs: [observacaoId, comentarioId],
+        );
+      } on PostgrestException catch (erro) {
+        if (_funcaoMuralAusente(erro)) return;
+        if (erro.code == '22023') {
+          await db.delete(
+            'observacao_comentarios_pendentes',
+            where: 'observacao_id = ? AND comentario_id = ?',
+            whereArgs: [observacaoId, comentarioId],
+          );
+          continue;
+        }
+        rethrow;
+      }
+    }
+
+    final removidos = await db.query('observacao_comentarios_removidos');
+    for (final comentario in removidos) {
+      final observacaoId = comentario['observacao_id']?.toString() ?? '';
+      final comentarioId = comentario['comentario_id']?.toString() ?? '';
+      if (observacaoId.isEmpty || comentarioId.isEmpty) {
+        await db.delete('observacao_comentarios_removidos');
+        continue;
+      }
+      try {
+        await cliente
+            .rpc(
+              'excluir_comentario',
+              params: {'p_id': observacaoId, 'p_comentario_id': comentarioId},
+            )
+            .timeout(_supabaseTimeout);
+        await db.delete(
+          'observacao_comentarios_removidos',
+          where: 'observacao_id = ? AND comentario_id = ?',
+          whereArgs: [observacaoId, comentarioId],
+        );
+      } on PostgrestException catch (erro) {
+        if (_funcaoMuralAusente(erro)) return;
+        if (erro.code == '22023' || erro.code == '42501') {
+          // Já não existe ou não é seu: insistir não muda o resultado.
+          await db.delete(
+            'observacao_comentarios_removidos',
+            where: 'observacao_id = ? AND comentario_id = ?',
+            whereArgs: [observacaoId, comentarioId],
+          );
+          continue;
+        }
+        rethrow;
+      }
+    }
+  }
+
+  /// A migration 20261218 ainda não foi executada no Supabase.
+  bool _funcaoMuralAusente(PostgrestException erro) {
+    final texto = erro.message.toLowerCase();
+    return erro.code == 'PGRST202' ||
+        erro.code == 'PGRST205' ||
+        erro.code == '42883' ||
+        erro.code == '42P01' ||
+        texto.contains('could not find the function') ||
+        texto.contains('does not exist');
   }
 
   Future<void> resolverConflito(String conflitoId, String acao) async {
@@ -737,7 +821,7 @@ class SyncService {
         await _marcarRegistroResolvido(db, tabela, registroId, dados);
       } catch (erro) {
         // Um aviso quebrado não pode impedir de fechar os demais.
-        debugPrint('Conflito não fechado: $erro');
+        LogSeguro.erro('Conflito não fechado', erro);
       }
     }
 
@@ -766,6 +850,12 @@ class SyncService {
     );
     dadosLocais['sincronizado'] = 1;
     dadosLocais['atualizado_em'] ??= DateTime.now().millisecondsSinceEpoch;
+    if (nomesColunas.contains('criado_por') &&
+        !dadosLocais.containsKey('criado_por')) {
+      // Registro antigo da nuvem, sem dono: fica sem dono também aqui em vez
+      // de atribuir a quem apenas resolveu o conflito.
+      dadosLocais['criado_por'] = '';
+    }
 
     String where;
     List<Object?> whereArgs;
@@ -840,22 +930,37 @@ class SyncService {
       ..remove('sincronizado')
       ..remove('deletado_em');
 
+    // Registros antigos (ou servidor sem a migration de presença) não têm
+    // autor. Enviar `usuario_id: null` não ajuda e quebra a coluna ausente.
+    if (dadosParaNuvem['usuario_id'] == null) {
+      dadosParaNuvem.remove('usuario_id');
+    }
+
     try {
       await Supabase.instance.client
           .from('historico')
           .insert([dadosParaNuvem])
           .timeout(_supabaseTimeout);
-
-      final db = await DbService.instance.database;
-      await db.update(
-        'historico',
-        {'sincronizado': 1},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
-    } on Exception catch (_) {
-      rethrow;
+    } on PostgrestException catch (erro) {
+      if (erro.code == '42703' || erro.code == 'PGRST204') {
+        // O Supabase ainda não tem `usuario_id`: envia sem o autor.
+        dadosParaNuvem.remove('usuario_id');
+        await Supabase.instance.client
+            .from('historico')
+            .insert([dadosParaNuvem])
+            .timeout(_supabaseTimeout);
+      } else {
+        rethrow;
+      }
     }
+
+    final db = await DbService.instance.database;
+    await db.update(
+      'historico',
+      {'sincronizado': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   // ============================================================================
@@ -885,112 +990,53 @@ class SyncService {
   /// Ficam no aparelho os dados ativos (necessários para o uso offline). Saem
   /// os registros já excluídos pelo usuário, o histórico com mais de 90 dias e
   /// os avisos de conflito já resolvidos. Tudo sem avisar o usuário.
+  /// Remove do aparelho apenas registros que já foram confirmados na nuvem.
+  ///
+  /// Os prazos e a regra "nunca apagar com alteração pendente" ficam em
+  /// [RetencaoService], o mesmo usado na abertura do app e na tela de
+  /// Armazenamento. Aqui só disparamos a limpeza ao fim da sincronização.
   Future<void> _limparDadosConfirmados() async {
     try {
-      final db = await DbService.instance.database;
-      var totalRemovido = 0;
-
-      for (final tabela in _ordemLimpeza) {
-        if (tabela == 'injetora_modelos') {
-          totalRemovido += await _limparVinculosConfirmados(db);
-          continue;
-        }
-
-        final pendentes = await db.query(
-          tabela,
-          columns: ['id'],
-          where: 'deletado_em IS NOT NULL AND sincronizado = 1',
-          limit: 200,
-        );
-        final ids = pendentes
-            .map((registro) => registro['id']?.toString())
-            .whereType<String>()
-            .toList();
-        if (ids.isEmpty) continue;
-
-        // O registro só chega aqui depois de sincronizado (`sincronizado = 1`),
-        // então já pode sair do aparelho de vez.
-        for (final lote in _emLotes(ids, 100)) {
-          totalRemovido += await db.delete(
-            tabela,
-            where: 'id IN (${List.filled(lote.length, '?').join(',')})',
-            whereArgs: lote,
-          );
-        }
-      }
-
-      final limiteHistorico = DateTime.now()
-          .subtract(_retencaoHistoricoLocal)
-          .millisecondsSinceEpoch;
-      totalRemovido += await db.delete(
-        'historico',
-        where: 'sincronizado = 1 AND data_hora < ?',
-        whereArgs: [limiteHistorico],
-      );
-
-      final limiteConflitos = DateTime.now()
-          .subtract(const Duration(days: 7))
-          .millisecondsSinceEpoch;
-      totalRemovido += await db.delete(
-        'conflitos',
-        where: 'deletado_em IS NOT NULL AND deletado_em < ?',
-        whereArgs: [limiteConflitos],
-      );
-
-      if (totalRemovido > 0) {
-        // Devolve ao sistema operacional o espaço das linhas apagadas, mas no
-        // máximo uma vez por dia: o VACUUM bloqueia o banco por um instante.
-        final agora = DateTime.now().millisecondsSinceEpoch;
-        final ultimaCompactacao = int.tryParse(
-          await DbService.instance.lerConfiguracao('ultima_compactacao') ?? '',
-        );
-        final passouUmDia =
-            ultimaCompactacao == null ||
-            agora - ultimaCompactacao >=
-                const Duration(hours: 24).inMilliseconds;
-        if (passouUmDia) {
-          await db.execute('VACUUM');
-          await DbService.instance.salvarConfiguracao(
-            'ultima_compactacao',
-            '$agora',
-          );
-        }
-      }
+      await RetencaoService.instance.aplicar();
     } catch (erro) {
       // Limpeza nunca deve impedir a sincronização.
-      debugPrint('Limpeza local ignorada: $erro');
+      LogSeguro.erro('Limpeza local ignorada', erro);
     }
   }
 
-  Future<int> _limparVinculosConfirmados(Database db) async {
-    final pendentes = await db.query(
-      'injetora_modelos',
-      columns: ['injetora_id', 'modelo_id'],
-      where: 'deletado_em IS NOT NULL AND sincronizado = 1',
-      limit: 200,
-    );
-    var removidos = 0;
-    for (final vinculo in pendentes) {
-      final injetoraId = vinculo['injetora_id'];
-      final modeloId = vinculo['modelo_id'];
-      if (injetoraId == null || modeloId == null) continue;
-      removidos += await db.delete(
-        'injetora_modelos',
-        where: 'injetora_id = ? AND modelo_id = ?',
-        whereArgs: [injetoraId, modeloId],
-      );
-    }
-    return removidos;
-  }
-
-  Future<void> _apagarExclusoesNaNuvem(int limite) async {
-    // Filhas antes das mães, para não esbarrar em chaves estrangeiras.
-    for (final tabela in _ordemLimpeza) {
-      await Supabase.instance.client
-          .from(tabela)
-          .delete()
-          .lt('deletado_em', limite)
-          .timeout(_supabaseTimeout);
+  /// Apaga na nuvem, pela função do banco, o que já está excluído.
+  ///
+  /// A função `limpar_exclusoes_confirmadas()` roda como dona do banco, apaga
+  /// registros de qualquer autor (a regra "só quem criou exclui" continua
+  /// valendo para o aplicativo) e deixa o resultado em `expurgo_log`.
+  ///
+  /// Antes, o app apagava em lote direto na API: o gatilho de autoria barrava
+  /// a instrução inteira ao encontrar um registro criado por outra conta, e a
+  /// limpeza nunca terminava.
+  Future<int> _apagarExclusoesNaNuvem() async {
+    try {
+      final resposta = await Supabase.instance.client
+          .rpc('limpar_exclusoes_confirmadas')
+          .timeout(const Duration(seconds: 60));
+      return (resposta as num?)?.toInt() ?? 0;
+    } on PostgrestException catch (erro) {
+      // Função ainda não criada no banco (migration pendente).
+      if (erro.code == 'PGRST202' || erro.code == '42883') {
+        throw StateError(
+          'A limpeza na nuvem ainda não está disponível. Peça ao '
+          'administrador para rodar a migration 20261216_expurgo_seguro.sql '
+          'no Supabase.',
+        );
+      }
+      if (erro.code == '42501') {
+        throw StateError(
+          'Só o administrador pode apagar registros definitivamente.',
+        );
+      }
+      if (erro.code == '28000') {
+        throw StateError('Entre na fábrica antes de limpar registros.');
+      }
+      rethrow;
     }
   }
 
@@ -1015,8 +1061,7 @@ class SyncService {
       }
     }
 
-    final limite = DateTime.now().millisecondsSinceEpoch + 1;
-    await _apagarExclusoesNaNuvem(limite);
+    await _apagarExclusoesNaNuvem();
 
     var removidos = 0;
     for (final tabela in _ordemLimpeza) {
@@ -1024,14 +1069,6 @@ class SyncService {
     }
     if (removidos > 0) revisaoDados.value++;
     return removidos;
-  }
-
-  Iterable<List<T>> _emLotes<T>(List<T> itens, int tamanho) sync* {
-    for (var inicio = 0; inicio < itens.length; inicio += tamanho) {
-      final restante = itens.length - inicio;
-      final fim = inicio + (restante < tamanho ? restante : tamanho);
-      yield itens.sublist(inicio, fim);
-    }
   }
 
   // ============================================================================
@@ -1042,130 +1079,138 @@ class SyncService {
     final ultimoSync = await _ultimoSyncEfetivo(db);
     _alterouDadosLocais = false;
 
-    // Ordem respeitando chaves estrangeiras
+    // Enquanto a nuvem é aplicada, o gatilho local não carimba este aparelho
+    // como criador dos registros que vieram de outra conta.
+    await DbService.instance.salvarConfiguracao(_chaveAplicandoNuvem, '1');
+    try {
+      // Ordem respeitando chaves estrangeiras
 
-    // --- Injetoras ---
-    await _baixarTabela<Injetora>(
-      tabela: 'injetoras',
-      ultimoSync: ultimoSync,
-      converter: (map) => Injetora.fromMap(map),
-      inserirOuAtualizarLocal: (db, inv) => _aplicarInjetoraLocal(db, inv),
-    );
+      // --- Injetoras ---
+      await _baixarTabela<Injetora>(
+        tabela: 'injetoras',
+        ultimoSync: ultimoSync,
+        converter: (map) => Injetora.fromMap(map),
+        inserirOuAtualizarLocal: (db, inv) => _aplicarInjetoraLocal(db, inv),
+      );
 
-    // --- Modelos ---
-    await _baixarTabela<ModeloSapato>(
-      tabela: 'modelos_sapato',
-      ultimoSync: ultimoSync,
-      converter: (map) => ModeloSapato.fromMap(map),
-      inserirOuAtualizarLocal: (db, mod) => _aplicarModeloLocal(db, mod),
-    );
+      // --- Modelos ---
+      await _baixarTabela<ModeloSapato>(
+        tabela: 'modelos_sapato',
+        ultimoSync: ultimoSync,
+        converter: (map) => ModeloSapato.fromMap(map),
+        inserirOuAtualizarLocal: (db, mod) => _aplicarModeloLocal(db, mod),
+      );
 
-    // --- Materiais por modelo ---
-    await _baixarTabela<MaterialModelo>(
-      tabela: 'materiais',
-      ultimoSync: ultimoSync,
-      converter: (map) => MaterialModelo.fromMap(map),
-      inserirOuAtualizarLocal: (db, material) =>
-          _aplicarMaterialLocal(db, material),
-    );
+      // --- Materiais por modelo ---
+      await _baixarTabela<MaterialModelo>(
+        tabela: 'materiais',
+        ultimoSync: ultimoSync,
+        converter: (map) => MaterialModelo.fromMap(map),
+        inserirOuAtualizarLocal: (db, material) =>
+            _aplicarMaterialLocal(db, material),
+      );
 
-    // --- Calcados ---
-    await _baixarTabela<Calcado>(
-      tabela: 'calcados',
-      ultimoSync: ultimoSync,
-      converter: (map) => Calcado.fromMap(map),
-      inserirOuAtualizarLocal: (db, calc) => _aplicarCalcadoLocal(db, calc),
-    );
+      // --- Calcados ---
+      await _baixarTabela<Calcado>(
+        tabela: 'calcados',
+        ultimoSync: ultimoSync,
+        converter: (map) => Calcado.fromMap(map),
+        inserirOuAtualizarLocal: (db, calc) => _aplicarCalcadoLocal(db, calc),
+      );
 
-    // --- Matrizes por modelo ---
-    await _baixarTabela<Matriz>(
-      tabela: 'matrizes',
-      ultimoSync: ultimoSync,
-      converter: (map) => Matriz.fromMap(map),
-      inserirOuAtualizarLocal: (db, matriz) => _aplicarMatrizLocal(db, matriz),
-    );
+      // --- Matrizes por modelo ---
+      await _baixarTabela<Matriz>(
+        tabela: 'matrizes',
+        ultimoSync: ultimoSync,
+        converter: (map) => Matriz.fromMap(map),
+        inserirOuAtualizarLocal: (db, matriz) =>
+            _aplicarMatrizLocal(db, matriz),
+      );
 
-    // --- Injetora_Modelos ---
-    await _baixarInjetoraModelos(ultimoSync: ultimoSync, db: db);
+      // --- Injetora_Modelos ---
+      await _baixarInjetoraModelos(ultimoSync: ultimoSync, db: db);
 
-    // --- Configurações por injetora e modelo ---
-    await _baixarTabela<ConfiguracaoInjecao>(
-      tabela: 'configuracoes_injecao',
-      ultimoSync: ultimoSync,
-      converter: (map) => ConfiguracaoInjecao.fromMap(map),
-      inserirOuAtualizarLocal: (db, configuracao) =>
-          _aplicarConfiguracaoInjecaoLocal(db, configuracao),
-    );
+      // --- Configurações por injetora e modelo ---
+      await _baixarTabela<ConfiguracaoInjecao>(
+        tabela: 'configuracoes_injecao',
+        ultimoSync: ultimoSync,
+        converter: (map) => ConfiguracaoInjecao.fromMap(map),
+        inserirOuAtualizarLocal: (db, configuracao) =>
+            _aplicarConfiguracaoInjecaoLocal(db, configuracao),
+      );
 
-    // --- Ficha geral de parâmetros personalizados ---
-    await _baixarTabela<ConfiguracaoGeral>(
-      tabela: 'configuracao_geral',
-      ultimoSync: ultimoSync,
-      converter: (map) => ConfiguracaoGeral.fromMap(map),
-      inserirOuAtualizarLocal: (db, configuracao) =>
-          _aplicarConfiguracaoGeralLocal(db, configuracao),
-    );
+      // --- Ficha geral de parâmetros personalizados ---
+      await _baixarTabela<ConfiguracaoGeral>(
+        tabela: 'configuracao_geral',
+        ultimoSync: ultimoSync,
+        converter: (map) => ConfiguracaoGeral.fromMap(map),
+        inserirOuAtualizarLocal: (db, configuracao) =>
+            _aplicarConfiguracaoGeralLocal(db, configuracao),
+      );
 
-    // --- Aquecimento por injetora e modelo ---
-    await _baixarTabela<AquecimentoModelo>(
-      tabela: 'aquecimentos_modelo',
-      ultimoSync: ultimoSync,
-      converter: (map) => AquecimentoModelo.fromMap(map),
-      inserirOuAtualizarLocal: (db, aquecimento) =>
-          _aplicarAquecimentoModeloLocal(db, aquecimento),
-    );
+      // --- Aquecimento por injetora e modelo ---
+      await _baixarTabela<AquecimentoModelo>(
+        tabela: 'aquecimentos_modelo',
+        ultimoSync: ultimoSync,
+        converter: (map) => AquecimentoModelo.fromMap(map),
+        inserirOuAtualizarLocal: (db, aquecimento) =>
+            _aplicarAquecimentoModeloLocal(db, aquecimento),
+      );
 
-    // --- Parametros ---
-    await _baixarTabela<Parametro>(
-      tabela: 'parametros',
-      ultimoSync: ultimoSync,
-      converter: (map) => Parametro.fromMap(map),
-      inserirOuAtualizarLocal: (db, par) => _aplicarParametroLocal(db, par),
-    );
+      // --- Parametros ---
+      await _baixarTabela<Parametro>(
+        tabela: 'parametros',
+        ultimoSync: ultimoSync,
+        converter: (map) => Parametro.fromMap(map),
+        inserirOuAtualizarLocal: (db, par) => _aplicarParametroLocal(db, par),
+      );
 
-    // --- Matriz de qualidade ---
-    await _baixarTabela<RegistroMatriz>(
-      tabela: 'matriz_qualidade',
-      ultimoSync: ultimoSync,
-      converter: (map) => RegistroMatriz.fromMap(map),
-      inserirOuAtualizarLocal: (db, registro) =>
-          _aplicarRegistroMatrizLocal(db, registro),
-    );
+      // --- Matriz de qualidade ---
+      await _baixarTabela<RegistroMatriz>(
+        tabela: 'matriz_qualidade',
+        ultimoSync: ultimoSync,
+        converter: (map) => RegistroMatriz.fromMap(map),
+        inserirOuAtualizarLocal: (db, registro) =>
+            _aplicarRegistroMatrizLocal(db, registro),
+      );
 
-    // --- Observações do mural ---
-    await _baixarTabela<Observacao>(
-      tabela: 'observacoes',
-      ultimoSync: ultimoSync,
-      converter: (map) => Observacao.fromMap(map),
-      inserirOuAtualizarLocal: (db, observacao) =>
-          _aplicarObservacaoLocal(db, observacao),
-    );
+      // --- Observações do mural ---
+      await _baixarTabela<Observacao>(
+        tabela: 'observacoes',
+        ultimoSync: ultimoSync,
+        converter: (map) => Observacao.fromMap(map),
+        inserirOuAtualizarLocal: (db, observacao) =>
+            _aplicarObservacaoLocal(db, observacao),
+      );
 
-    // --- Categorias de materiais ---
-    await _baixarTabela<CategoriaMaterial>(
-      tabela: 'categorias_material',
-      ultimoSync: ultimoSync,
-      converter: (map) => CategoriaMaterial.fromMap(map),
-      inserirOuAtualizarLocal: (db, categoria) =>
-          _aplicarCategoriaMaterialLocal(db, categoria),
-    );
-    await _baixarTabela<SubcategoriaMaterial>(
-      tabela: 'subcategorias_material',
-      ultimoSync: ultimoSync,
-      converter: (map) => SubcategoriaMaterial.fromMap(map),
-      inserirOuAtualizarLocal: (db, subcategoria) =>
-          _aplicarSubcategoriaMaterialLocal(db, subcategoria),
-    );
-    await _baixarTabela<MateriaDisponivel>(
-      tabela: 'materias_disponiveis',
-      ultimoSync: ultimoSync,
-      converter: (map) => MateriaDisponivel.fromMap(map),
-      inserirOuAtualizarLocal: (db, materia) =>
-          _aplicarMateriaDisponivelLocal(db, materia),
-    );
+      // --- Categorias de materiais ---
+      await _baixarTabela<CategoriaMaterial>(
+        tabela: 'categorias_material',
+        ultimoSync: ultimoSync,
+        converter: (map) => CategoriaMaterial.fromMap(map),
+        inserirOuAtualizarLocal: (db, categoria) =>
+            _aplicarCategoriaMaterialLocal(db, categoria),
+      );
+      await _baixarTabela<SubcategoriaMaterial>(
+        tabela: 'subcategorias_material',
+        ultimoSync: ultimoSync,
+        converter: (map) => SubcategoriaMaterial.fromMap(map),
+        inserirOuAtualizarLocal: (db, subcategoria) =>
+            _aplicarSubcategoriaMaterialLocal(db, subcategoria),
+      );
+      await _baixarTabela<MateriaDisponivel>(
+        tabela: 'materias_disponiveis',
+        ultimoSync: ultimoSync,
+        converter: (map) => MateriaDisponivel.fromMap(map),
+        inserirOuAtualizarLocal: (db, materia) =>
+            _aplicarMateriaDisponivelLocal(db, materia),
+      );
 
-    // --- Historico (só inserções, nunca sobrescreve) ---
-    await _baixarHistorico(nomeUsuario: nomeUsuario, ultimoSync: ultimoSync);
+      // --- Historico (só inserções, nunca sobrescreve) ---
+      await _baixarHistorico(nomeUsuario: nomeUsuario, ultimoSync: ultimoSync);
+    } finally {
+      await DbService.instance.salvarConfiguracao(_chaveAplicandoNuvem, '0');
+    }
   }
 
   // Busca registros na nuvem com atualizado_em maior ou igual ao último sync.
@@ -1533,7 +1578,7 @@ class SyncService {
             );
           }
         } catch (erro) {
-          debugPrint('Vínculo ignorado ($injetoraId/$modeloId): $erro');
+          LogSeguro.erro('Vínculo ignorado (/)', erro);
         }
       }
     } on Exception catch (_) {
@@ -1656,6 +1701,7 @@ class SyncService {
                   remoto['atualizado_em'],
                 );
                 await inserirOuAtualizarLocal(db, converter(remoto));
+                await _aplicarCriadorLocal(db, tabela, id, remoto);
                 continue;
               }
             } else {
@@ -1675,16 +1721,46 @@ class SyncService {
           }
 
           await inserirOuAtualizarLocal(db, converter(remoto));
+          await _aplicarCriadorLocal(db, tabela, id, remoto);
           _alterouDadosLocais = true;
         } catch (erro) {
           // Um registro inválido não pode travar as demais tabelas nem impedir
           // o `ultimo_sync` de avançar (ficaria tentando para sempre).
-          debugPrint('Registro ignorado em $tabela (${remoto['id']}): $erro');
+          LogSeguro.erro(
+            'Registro ignorado em $tabela (${remoto['id']})',
+            erro,
+          );
         }
       }
     } on Exception catch (_) {
       // Falha de rede: deixa pendente
       rethrow;
+    }
+  }
+
+  /// Copia o criador gravado no servidor para a linha local.
+  ///
+  /// Os modelos (`Injetora`, `ModeloSapato`...) não carregam `criado_por`, então
+  /// o valor precisa vir do mapa bruto da nuvem. Sem isso, um registro criado
+  /// em outro aparelho ficaria sem dono aqui e só o administrador poderia
+  /// excluí-lo.
+  Future<void> _aplicarCriadorLocal(
+    Database db,
+    String tabela,
+    Object? id,
+    Map<String, dynamic> remoto,
+  ) async {
+    final criador = remoto['criado_por'];
+    if (id == null || criador == null || '$criador'.trim().isEmpty) return;
+    try {
+      await db.update(
+        tabela,
+        {'criado_por': '$criador'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } catch (_) {
+      // Coluna ainda ausente em um banco muito antigo: ignora.
     }
   }
 
@@ -1939,26 +2015,8 @@ class SyncService {
       'deletado_em': observacao.deletadoEm?.millisecondsSinceEpoch,
     };
 
-    // Se a nuvem ainda não tem a coluna de votos por usuário (migração
-    // pendente), o registro volta sem o mapa. Não deixar isso apagar o voto
-    // que acabou de ser feito no aparelho. Um mapa vazio vindo de um registro
-    // mais novo (outro aparelho removeu os votos) continua valendo.
-    if (existe.isNotEmpty && observacao.votosUsuarios.isEmpty) {
-      final local = existe.first;
-      final votosLocais = Observacao.decodeVotosUsuarios(
-        local['votos_usuarios'],
-      );
-      final localAtualizado = (local['atualizado_em'] as num?)?.toInt() ?? 0;
-      final remotoAtualizado = observacao.atualizadoEm.millisecondsSinceEpoch;
-      dados['votos_usuarios'] = Observacao.encodeVotosUsuarios(
-        votosPreservadosNoSync(
-          votosRemotos: observacao.votosUsuarios,
-          votosLocais: votosLocais,
-          atualizadoRemoto: remotoAtualizado,
-          atualizadoLocal: localAtualizado,
-        ),
-      );
-    }
+    // A nuvem é a dona de votos e comentários (tabelas com autor). O JSON que
+    // chega aqui é a cópia montada pelo banco; nada é preservado do local.
 
     if (existe.isEmpty) {
       await db.insert('observacoes', dados);
@@ -2102,10 +2160,47 @@ class SyncService {
             _alterouDadosLocais = true;
           }
         } catch (erro) {
-          debugPrint('Histórico ignorado (${remoto['id']}): $erro');
+          LogSeguro.erro('Histórico ignorado ($id)', erro);
         }
       }
     } on Exception catch (_) {
+      rethrow;
+    }
+  }
+
+  /// Busca no servidor o histórico anterior ao que já está no aparelho.
+  ///
+  /// A retenção local pode tirar do celular os registros antigos, mas eles
+  /// continuam na nuvem por até 24 meses. A tela de Histórico usa este método
+  /// quando o usuário pede os registros mais antigos e há conexão.
+  Future<List<RegistroHistorico>> buscarHistoricoAntigo({
+    DateTime? antesDe,
+    String? tipo,
+    String? contexto,
+    int limite = 150,
+  }) async {
+    if (limite <= 0) return const [];
+    try {
+      PostgrestFilterBuilder<PostgrestList> consulta = Supabase.instance.client
+          .from('historico')
+          .select('*');
+      if (antesDe != null) {
+        consulta = consulta.lt('data_hora', antesDe.millisecondsSinceEpoch);
+      }
+      if (tipo != null && tipo.isNotEmpty) consulta = consulta.eq('tipo', tipo);
+      if (contexto != null && contexto.trim().isNotEmpty) {
+        consulta = consulta.ilike('contexto', '%${contexto.trim()}%');
+      }
+      final resposta = await consulta
+          .order('data_hora', ascending: false)
+          .limit(limite)
+          .timeout(_supabaseTimeout);
+      return [
+        for (final linha in resposta)
+          RegistroHistorico.fromMap(Map<String, dynamic>.from(linha)),
+      ];
+    } on PostgrestException catch (erro) {
+      if (erro.code == 'PGRST205' || erro.code == '42P01') return const [];
       rethrow;
     }
   }

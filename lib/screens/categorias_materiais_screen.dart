@@ -3,6 +3,7 @@ import '../models/categoria_material.dart';
 import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import '../utils/haptics.dart';
+import '../utils/exclusao.dart';
 import '../widgets/desfazer_snackbar.dart';
 import '../widgets/esqueleto.dart';
 
@@ -109,6 +110,14 @@ class _CategoriasMateriaisConteudoState
   }
 
   Future<void> _excluirCategoria(CategoriaMaterial categoria) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'categorias_material',
+      id: categoria.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -197,6 +206,14 @@ class _CategoriasMateriaisConteudoState
   }
 
   Future<void> _excluirMateria(MateriaDisponivel materia) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'materias_disponiveis',
+      id: materia.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -676,6 +693,13 @@ class _SubcategoriasSheetState extends State<_SubcategoriasSheet> {
   }
 
   Future<void> _excluir(SubcategoriaMaterial item) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'subcategorias_material',
+      id: item.id!,
+    )) {
+      return;
+    }
     try {
       await Haptico.medio();
       await DbService.instance.excluirSubcategoriaMaterial(item.id!);

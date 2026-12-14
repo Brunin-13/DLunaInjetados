@@ -71,6 +71,27 @@ BEGIN
             EXECUTE format('DROP POLICY %I ON public.%I', politica.policyname, tabela);
         END LOOP;
 
+        -- O histórico é append-only: leitura e inserção, sem edição nem
+        -- exclusão. Recriar uma policy FOR ALL aqui desfaria a auditoria.
+        IF tabela = 'historico' THEN
+            EXECUTE format(
+                'REVOKE UPDATE, DELETE, TRUNCATE ON public.%I '
+                'FROM anon, authenticated',
+                tabela
+            );
+            EXECUTE format(
+                'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated '
+                'USING (public.tem_acesso())',
+                'acesso_fabrica_historico_select', tabela
+            );
+            EXECUTE format(
+                'CREATE POLICY %I ON public.%I FOR INSERT TO authenticated '
+                'WITH CHECK (public.tem_acesso())',
+                'acesso_fabrica_historico_insert', tabela
+            );
+            CONTINUE;
+        END IF;
+
         EXECUTE format(
             'CREATE POLICY %I ON public.%I FOR ALL TO authenticated '
             'USING (public.tem_acesso()) WITH CHECK (public.tem_acesso())',

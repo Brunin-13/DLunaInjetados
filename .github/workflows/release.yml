@@ -83,26 +83,45 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
              release/DLunaInjetados-arm64-v8a.apk
 
+          # Confere a assinatura antes de publicar. Um APK sem chave de release
+          # (ou assinado em debug) não instala por cima do app real.
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          "$APKSIGNER" verify --print-certs release/DLunaInjetados-arm64-v8a.apk
+
+          SHA256="$(sha256sum release/DLunaInjetados-arm64-v8a.apk | awk '{print $1}')"
+          echo "SHA-256 do APK: $SHA256"
+
           VERSAO_COMPLETA="$(sed -n 's/^version: *//p' pubspec.yaml | head -n1)"
           BUILD="${VERSAO_COMPLETA##*+}"
           VERSAO="${GITHUB_REF_NAME#v}"
+          NOTAS=""
+          if [ -f updates/release_notes.md ]; then
+            NOTAS="$(cat updates/release_notes.md)"
+          fi
 
-          python3 - "$VERSAO" "$BUILD" <<'PY'
+          python3 - "$VERSAO" "$BUILD" "$SHA256" "$NOTAS" <<'PY'
           import json
           import sys
 
-          versao, build = sys.argv[1], int(sys.argv[2])
+          versao, build, sha, notas = (
+              sys.argv[1], int(sys.argv[2]), sys.argv[3].strip(), sys.argv[4]
+          )
           try:
               with open("updates/latest.json", encoding="utf-8") as arquivo:
                   manifesto = json.load(arquivo)
-          except FileNotFoundError:
+          except (FileNotFoundError, json.JSONDecodeError):
               manifesto = {}
           manifesto["version"] = versao
           manifesto["build_number"] = build
+          manifesto["sha256"] = sha
           manifesto["apk_paths"] = {
               "arm64-v8a": "DLunaInjetados-arm64-v8a.apk",
           }
-          manifesto.setdefault("release_notes", f"Versão {versao} ({build}).")
+          # As notas do release anterior não valem para este. Use
+          # updates/release_notes.md quando existir; sem ele, uma linha neutra.
+          manifesto["release_notes"] = (
+              notas.strip() if notas.strip() else f"Versão {versao} ({build})."
+          )
           with open("release/latest.json", "w", encoding="utf-8") as arquivo:
               json.dump(manifesto, arquivo, ensure_ascii=False, indent=2)
               arquivo.write("\n")

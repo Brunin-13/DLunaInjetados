@@ -3,6 +3,7 @@ import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import '../models/modelo_sapato.dart';
 import '../utils/haptics.dart';
+import '../utils/exclusao.dart';
 import '../widgets/mensagem_confirmacao.dart';
 import '../widgets/secao_formulario.dart';
 
@@ -155,6 +156,16 @@ class _CadastroModeloScreenState extends State<CadastroModeloScreen> {
   }
 
   Future<void> _excluir() async {
+    final alvo = widget.modelo;
+    if (alvo?.id == null) return;
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'modelos_sapato',
+      id: alvo!.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

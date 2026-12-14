@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart' as cripto;
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
@@ -26,6 +27,10 @@ class AppUpdateException implements Exception {
 String mensagemDeErroDeAtualizacao(Object erro) {
   if (erro is AppUpdateException) return erro.mensagem;
   if (erro is FormatException) {
+    if (erro.message.toLowerCase().contains('sha-256')) {
+      return 'A atualização publicada não informa a assinatura do arquivo. '
+          'Avise o administrador para publicar o manifesto correto.';
+    }
     return 'O arquivo baixado veio corrompido. Tente baixar novamente.';
   }
   if (erro is UnsupportedError) return erro.message ?? erro.toString();
@@ -164,7 +169,7 @@ class AppUpdateService {
     for (var tentativa = 1; tentativa <= _tentativas; tentativa++) {
       try {
         await _baixarArquivo(url, file, onProgress: onProgress);
-        await _validarApk(file);
+        await _validarApk(file, release);
         // Guarda uma cópia do banco antes de abrir o instalador. Se a versão
         // nova encontrar o banco ausente, ele é restaurado automaticamente.
         await DbService.instance.criarBackupAntesDeAtualizar();
@@ -174,6 +179,8 @@ class AppUpdateService {
         );
       } catch (erro) {
         ultimoErro = erro;
+        // Arquivo que não bate com o publicado não melhora repetindo.
+        if (erro is AppUpdateException) rethrow;
         if (erro is HttpException && !_erroRecuperavel(erro)) rethrow;
         if (tentativa < _tentativas) {
           onProgress(await file.exists() ? await file.length() : 0, -1);
@@ -432,7 +439,7 @@ class AppUpdateService {
     }
   }
 
-  Future<void> _validarApk(File arquivo) async {
+  Future<void> _validarApk(File arquivo, AppRelease release) async {
     if (!await arquivo.exists() || await arquivo.length() < 4) {
       throw const FormatException('O APK baixado está vazio.');
     }
@@ -442,6 +449,18 @@ class AppUpdateService {
     if (prefixo.length != 2 || prefixo[0] != 0x50 || prefixo[1] != 0x4b) {
       await arquivo.delete();
       throw const FormatException('O arquivo baixado não é um APK válido.');
+    }
+
+    // A conferência do SHA-256 é o que separa "baixou um APK" de "baixou o
+    // APK que o administrador publicou". Sem ela, uma resposta adulterada (ou
+    // um arquivo trocado no lançamento) passaria só por começar com "PK".
+    final digest = await cripto.sha256.bind(arquivo.openRead()).first;
+    if (!release.confereSha256(digest.toString())) {
+      await arquivo.delete();
+      throw const AppUpdateException(
+        'O APK baixado não corresponde ao arquivo publicado. A instalação '
+        'foi cancelada; tente de novo ou baixe pelo site de releases.',
+      );
     }
   }
 }

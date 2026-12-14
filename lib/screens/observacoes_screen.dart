@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import '../models/observacao.dart';
 import '../services/db_service.dart';
 import '../services/identidade_usuario.dart';
+import '../services/papeis_service.dart';
 import '../services/recarga_por_aba.dart';
 import '../services/sync_service.dart';
 import '../utils/haptics.dart';
+import '../utils/exclusao.dart';
 import '../widgets/desfazer_snackbar.dart';
 import '../widgets/esqueleto.dart';
 import '../widgets/estado_vazio.dart';
@@ -182,6 +184,14 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
   }
 
   Future<void> _excluir(Observacao observacao) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'observacoes',
+      id: observacao.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1070,6 +1080,7 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
   bool _mudou = false;
   String _usuario = '';
   String _nomeUsuario = '';
+  bool _souAdmin = false;
   final TextEditingController _comentarioController = TextEditingController();
   final FocusNode _comentarioFocus = FocusNode();
   bool _enviandoComentario = false;
@@ -1091,6 +1102,8 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
     if (_usuario.isEmpty) {
       _usuario = await IdentidadeUsuario.obter();
       _nomeUsuario = await DbService.instance.getNomeUsuario() ?? '';
+      _souAdmin =
+          await PapeisService.papelGuardado(_usuario) == PapeisService.admin;
     }
     final lista = await DbService.instance.getObservacoes();
     if (!mounted) return;
@@ -1323,13 +1336,25 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
     final obs = _observacao;
     final texto = _comentarioController.text.trim();
     if (obs == null || texto.isEmpty || _enviandoComentario) return;
+    if (texto.length > 1000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('O comentário deve ter até 1.000 caracteres.'),
+        ),
+      );
+      return;
+    }
     setState(() => _enviandoComentario = true);
     try {
       final nome = await DbService.instance.getNomeUsuario() ?? '';
+      final usuarioId = _usuario.isEmpty
+          ? await IdentidadeUsuario.obter()
+          : _usuario;
       final comentario = ComentarioObservacao(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         texto: texto,
         nomeUsuario: nome,
+        usuarioId: usuarioId,
         criadoEm: DateTime.now(),
       );
       final atualizados = [...obs.comentarios, comentario];
@@ -1557,6 +1582,10 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
                             _CardComentario(
                               comentario: c,
                               formatarData: _formatarData,
+                              podeExcluir:
+                                  _souAdmin ||
+                                  (c.usuarioId.isNotEmpty &&
+                                      c.usuarioId == _usuario),
                               onExcluir: () => _excluirComentario(c),
                             ),
                       ],
@@ -1650,6 +1679,7 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
                 focusNode: _comentarioFocus,
                 minLines: 1,
                 maxLines: 4,
+                maxLength: 1000,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText: 'Adicionar comentário...',
@@ -1680,11 +1710,13 @@ class _PaginaDetalheObservacaoState extends State<_PaginaDetalheObservacao> {
 class _CardComentario extends StatelessWidget {
   final ComentarioObservacao comentario;
   final String Function(DateTime) formatarData;
+  final bool podeExcluir;
   final VoidCallback onExcluir;
 
   const _CardComentario({
     required this.comentario,
     required this.formatarData,
+    required this.podeExcluir,
     required this.onExcluir,
   });
 
@@ -1729,12 +1761,13 @@ class _CardComentario extends StatelessWidget {
                           color: cores.onSurfaceVariant,
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'Remover comentário',
-                        onPressed: onExcluir,
-                      ),
+                      if (podeExcluir)
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 16),
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Remover comentário',
+                          onPressed: onExcluir,
+                        ),
                     ],
                   ),
                   Text(comentario.texto),

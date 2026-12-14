@@ -3,6 +3,7 @@ import '../services/db_service.dart';
 import '../services/recarga_por_aba.dart';
 import '../models/injetora.dart';
 import '../utils/haptics.dart';
+import '../utils/exclusao.dart';
 import '../widgets/esqueleto.dart';
 import '../widgets/estado_vazio.dart';
 import '../widgets/mensagem_confirmacao.dart';
@@ -57,6 +58,14 @@ class _InjetorasScreenState extends State<InjetorasScreen>
   }
 
   Future<void> _excluirInjetora(Injetora injetora) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'injetoras',
+      id: injetora.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

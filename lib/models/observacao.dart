@@ -4,12 +4,17 @@ class ComentarioObservacao {
   final String id;
   final String texto;
   final String nomeUsuario;
+
+  /// Id da conta que escreveu o comentário. Vazio em comentários antigos, que
+  /// foram gravados antes de o servidor carimbar o autor.
+  final String usuarioId;
   final DateTime criadoEm;
 
   const ComentarioObservacao({
     required this.id,
     required this.texto,
     required this.nomeUsuario,
+    this.usuarioId = '',
     required this.criadoEm,
   });
 
@@ -18,6 +23,7 @@ class ComentarioObservacao {
       'id': id,
       'texto': texto,
       'nome_usuario': nomeUsuario,
+      'usuario_id': usuarioId,
       'criado_em': criadoEm.millisecondsSinceEpoch,
     };
   }
@@ -27,6 +33,7 @@ class ComentarioObservacao {
       id: map['id']?.toString() ?? '',
       texto: map['texto']?.toString() ?? '',
       nomeUsuario: map['nome_usuario']?.toString() ?? '',
+      usuarioId: map['usuario_id']?.toString() ?? '',
       criadoEm: DateTime.fromMillisecondsSinceEpoch(
         (map['criado_em'] as num?)?.toInt() ?? 0,
       ),

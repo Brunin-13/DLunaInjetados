@@ -5,6 +5,7 @@ import '../services/db_service.dart';
 import '../services/recarga_por_aba.dart';
 import '../services/sync_service.dart';
 import '../utils/haptics.dart';
+import '../utils/exclusao.dart';
 import '../widgets/desfazer_snackbar.dart';
 import '../widgets/esqueleto.dart';
 import '../widgets/estado_vazio.dart';
@@ -82,6 +83,14 @@ class _MateriaisScreenState extends State<MateriaisScreen>
   }
 
   Future<void> _excluir(MaterialModelo material) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'materiais',
+      id: material.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final modelosEncontrados = _modelos
         .where((modelo) => modelo.id == material.modeloId)
         .map((modelo) => modelo.nome);

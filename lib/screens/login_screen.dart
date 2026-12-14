@@ -18,7 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _nomeController = TextEditingController();
   bool _entrando = false;
   bool _mostrarCadastro = false;
-  bool _lembrarSenha = false;
+  bool _lembrarEmail = false;
   bool _mostrarSenha = false;
   String? _erro;
 
@@ -26,7 +26,7 @@ class _LoginScreenState extends State<LoginScreen> {
   static const _chaveSenha = 'lembrar_senha';
 
   // Cofre do sistema: Android Keystore / iOS Keychain / Windows Credential
-  // Manager / macOS Keychain. A senha não fica em texto puro no SQLite.
+  // Manager / macOS Keychain. Aqui fica só o e-mail lembrado; a senha nunca.
   static const _cofre = FlutterSecureStorage();
 
   @override
@@ -46,34 +46,31 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _carregarCredenciaisSalvas() async {
     try {
       var email = await _cofre.read(key: _chaveEmail);
-      var senha = await _cofre.read(key: _chaveSenha);
 
-      // Migração: versões anteriores gravavam em texto puro no SQLite local.
-      // Move para o cofre seguro e apaga a cópia antiga.
+      // A senha não é mais guardada: apaga a que versões anteriores deixaram.
+      await _cofre.delete(key: _chaveSenha);
+
+      // Migração: versões antigas gravavam e-mail e senha em texto puro no
+      // SQLite local. Aproveita o e-mail e apaga as duas cópias antigas.
       if (email == null || email.isEmpty) {
         final emailAntigo = await DbService.instance.lerConfiguracao(
           _chaveEmail,
         );
-        final senhaAntiga = await DbService.instance.lerConfiguracao(
-          _chaveSenha,
-        );
         if (emailAntigo != null && emailAntigo.isNotEmpty) {
           email = emailAntigo;
-          senha = senhaAntiga;
           await _cofre.write(key: _chaveEmail, value: emailAntigo);
-          if (senhaAntiga != null) {
-            await _cofre.write(key: _chaveSenha, value: senhaAntiga);
-          }
-          await DbService.instance.excluirConfiguracao(_chaveEmail);
-          await DbService.instance.excluirConfiguracao(_chaveSenha);
         }
+        await DbService.instance.excluirConfiguracao(_chaveEmail);
+        await DbService.instance.excluirConfiguracao(_chaveSenha);
       }
 
       if (!mounted) return;
-      if (email != null && email.isNotEmpty) {
-        _emailController.text = email;
-        if (senha != null) _senhaController.text = senha;
-        setState(() => _lembrarSenha = senha != null && senha.isNotEmpty);
+      final emailSalvo = email;
+      if (emailSalvo != null && emailSalvo.isNotEmpty) {
+        setState(() {
+          _emailController.text = emailSalvo;
+          _lembrarEmail = true;
+        });
       }
     } catch (_) {
       // Se o cofre não estiver disponível, o usuário digita normalmente.
@@ -82,18 +79,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _salvarCredenciais(bool lembrar) async {
     try {
+      // Guardar a senha transforma o aparelho em uma cópia da conta: quem tem
+      // o celular entra sem saber nada. O e-mail pode ficar; a senha, não.
+      await _cofre.delete(key: _chaveSenha);
+      await DbService.instance.excluirConfiguracao(_chaveSenha);
+
       if (lembrar) {
         await _cofre.write(
           key: _chaveEmail,
           value: _emailController.text.trim(),
         );
-        await _cofre.write(key: _chaveSenha, value: _senhaController.text);
       } else {
         await _cofre.delete(key: _chaveEmail);
-        await _cofre.delete(key: _chaveSenha);
       }
     } catch (_) {
-      // Salvar a senha é opcional e não pode impedir o login.
+      // Salvar o e-mail é opcional e não pode impedir o login.
     }
   }
 
@@ -151,7 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
           }
         }
       }
-      await _salvarCredenciais(_lembrarSenha);
+      await _salvarCredenciais(_lembrarEmail);
       if (!mounted) return;
       // O AppRouter escuta o login e troca para a Home automaticamente.
       setState(() => _entrando = false);
@@ -306,15 +306,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       CheckboxListTile(
-                        value: _lembrarSenha,
+                        value: _lembrarEmail,
                         onChanged: _entrando
                             ? null
                             : (valor) => setState(
-                                () => _lembrarSenha = valor ?? false,
+                                () => _lembrarEmail = valor ?? false,
                               ),
-                        title: const Text('Lembrar senha'),
+                        title: const Text('Lembrar e-mail'),
                         subtitle: const Text(
-                          'Guardada com segurança neste aparelho',
+                          'Só o e-mail fica salvo; a senha é digitada sempre',
                         ),
                         controlAffinity: ListTileControlAffinity.leading,
                         contentPadding: EdgeInsets.zero,

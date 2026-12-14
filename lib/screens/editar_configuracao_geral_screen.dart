@@ -4,6 +4,7 @@ import '../models/configuracao_geral.dart';
 import '../services/db_service.dart';
 import '../services/sync_service.dart';
 import '../utils/configuracao_geral_campos.dart';
+import '../utils/exclusao.dart';
 
 class EditarConfiguracaoGeralScreen extends StatefulWidget {
   final ConfiguracaoGeral? configuracao;
@@ -164,6 +165,14 @@ class _EditarConfiguracaoGeralScreenState
   Future<void> _excluir() async {
     final id = _id;
     if (id == null) return;
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'configuracao_geral',
+      id: id,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

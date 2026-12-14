@@ -71,6 +71,8 @@ try {
         Copy-Item $origem $destino -Force
         $tamanho = [math]::Round((Get-Item $destino).Length / 1MB, 1)
         Write-Host ("  {0} ({1} MB)" -f $arquivo.Destino, $tamanho) -ForegroundColor Green
+        $hash = (Get-FileHash $destino -Algorithm SHA256).Hash.ToLower()
+        Write-Host ("  SHA-256: {0}" -f $hash) -ForegroundColor DarkGray
     }
 
     Write-Host ''

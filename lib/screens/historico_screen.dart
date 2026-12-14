@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
 import '../services/recarga_por_aba.dart';
+import '../services/sync_service.dart';
 import '../models/historico.dart';
 import '../widgets/esqueleto.dart';
 import '../widgets/estado_vazio.dart';
@@ -32,6 +33,11 @@ class _HistoricoScreenState extends State<HistoricoScreen>
   int _consultaAtual = 0;
   Timer? _debounceBusca;
   final ScrollController _scrollController = ScrollController();
+
+  // Histórico anterior ao que ficou no aparelho, buscado sob demanda na nuvem.
+  bool _buscandoNuvem = false;
+  bool _nuvemEsgotada = false;
+  String? _avisoNuvem;
 
   @override
   int get indiceAba => 4;
@@ -71,6 +77,8 @@ class _HistoricoScreenState extends State<HistoricoScreen>
 
   void _recarregarFiltros() {
     _limite = _tamanhoPagina;
+    _nuvemEsgotada = false;
+    _avisoNuvem = null;
     _carregar();
   }
 
@@ -95,6 +103,126 @@ class _HistoricoScreenState extends State<HistoricoScreen>
       _carregandoMais = false;
       _temMais = registros.length >= _limite;
     });
+  }
+
+  bool get _mostrarRodapeNuvem =>
+      !_temMais && (!_nuvemEsgotada || _avisoNuvem != null);
+
+  /// Busca na nuvem o histórico anterior ao registro mais antigo do aparelho.
+  ///
+  /// A retenção local apaga do celular o que já passou do prazo, mas esses
+  /// registros continuam no servidor por até 24 meses. Sem conexão, o rodapé
+  /// avisa que o conteúdo estará disponível quando voltar a internet.
+  Future<void> _buscarAntigosNaNuvem() async {
+    if (_buscandoNuvem || _nuvemEsgotada) return;
+    setState(() {
+      _buscandoNuvem = true;
+      _avisoNuvem = null;
+    });
+    try {
+      final maisAntigo = _registros.isEmpty ? null : _registros.last.dataHora;
+      final novos = await SyncService.instance.buscarHistoricoAntigo(
+        antesDe: maisAntigo,
+        tipo: _filtroTipo == 'todos' ? null : _filtroTipo,
+        contexto: _filtroContexto.isEmpty ? null : _filtroContexto,
+        limite: _tamanhoPagina,
+      );
+      if (!mounted) return;
+      final ids = _registros.map((registro) => registro.id).whereType<String>().toSet();
+      final adicionados = <RegistroHistorico>[];
+      for (final registro in novos) {
+        final id = registro.id;
+        if (id != null && !ids.add(id)) continue;
+        adicionados.add(registro);
+      }
+      setState(() {
+        _registros = [..._registros, ...adicionados]
+          ..sort((a, b) => b.dataHora.compareTo(a.dataHora));
+        _nuvemEsgotada = novos.length < _tamanhoPagina;
+        _buscandoNuvem = false;
+        if (novos.isEmpty) {
+          _avisoNuvem = 'Não há registros mais antigos na nuvem.';
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _buscandoNuvem = false;
+        _avisoNuvem = 'Histórico antigo disponível quando houver conexão.';
+      });
+    }
+  }
+
+  Widget _rodapeNuvem() {
+    final cores = Theme.of(context).colorScheme;
+    if (_avisoNuvem != null) {
+      final offline = _avisoNuvem!.contains('conexão');
+      return Card(
+        margin: const EdgeInsets.only(top: 4, bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(
+                offline ? Icons.cloud_off_rounded : Icons.info_outline_rounded,
+                color: cores.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _avisoNuvem!,
+                  style: TextStyle(color: cores.onSurfaceVariant),
+                ),
+              ),
+              if (offline)
+                TextButton(
+                  onPressed: _buscarAntigosNaNuvem,
+                  child: const Text('Tentar'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      child: OutlinedButton.icon(
+        onPressed: _buscandoNuvem ? null : _buscarAntigosNaNuvem,
+        icon: _buscandoNuvem
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.cloud_download_rounded),
+        label: Text(
+          _buscandoNuvem
+              ? 'Buscando registros antigos...'
+              : 'Buscar histórico antigo na nuvem',
+        ),
+      ),
+    );
+  }
+
+  Widget _semRegistros() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SizedBox(height: 24),
+        EstadoVazio(
+          icone: Icons.history_rounded,
+          titulo: 'Nenhum registro de alteração',
+          mensagem:
+              'As alterações feitas no aplicativo aparecem aqui '
+              'automaticamente. Registros antigos ficam na nuvem.',
+          rotuloAcao: 'Buscar na nuvem',
+          iconeAcao: Icons.cloud_download_rounded,
+          onAcao: _buscarAntigosNaNuvem,
+        ),
+        if (_avisoNuvem != null) _rodapeNuvem(),
+      ],
+    );
   }
 
   String _formatarData(DateTime data) {
@@ -242,21 +370,13 @@ class _HistoricoScreenState extends State<HistoricoScreen>
           child: _carregando
               ? const EsqueletoLista()
               : _registros.isEmpty
-              ? EstadoVazio(
-                  icone: Icons.history_rounded,
-                  titulo: 'Nenhum registro de alteração',
-                  mensagem:
-                      'As alterações feitas no aplicativo aparecem aqui '
-                      'automaticamente.',
-                  rotuloAcao: 'Atualizar',
-                  iconeAcao: Icons.refresh_rounded,
-                  onAcao: _carregar,
-                )
+              ? _semRegistros()
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.all(16),
-                  itemCount: _registros.length,
+                  itemCount: _registros.length + (_mostrarRodapeNuvem ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index >= _registros.length) return _rodapeNuvem();
                     final reg = _registros[index];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),

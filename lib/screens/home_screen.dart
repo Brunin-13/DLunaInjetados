@@ -11,6 +11,7 @@ import '../utils/haptics.dart';
 import '../services/app_update_service.dart';
 import '../services/db_service.dart';
 import '../services/perfil_service.dart';
+import '../services/presenca_service.dart';
 import '../services/sync_service.dart';
 import 'injetoras_screen.dart';
 import 'modelos_screen.dart';
@@ -30,6 +31,7 @@ import 'materiais_screen.dart';
 import 'configuracao_geral_screen.dart';
 import 'observacoes_screen.dart';
 import 'tour_app_screen.dart';
+import 'usuarios_presenca_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Future<void> Function(bool)? onThemeChanged;
@@ -149,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     _iniciarSincronizacaoAutomatica();
     _carregarNome();
+    unawaited(PresencaService.instance.iniciar());
   }
 
   void _iniciarSincronizacaoAutomatica() {
@@ -222,10 +225,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _iniciarSincronizacaoAutomatica();
+      unawaited(PresencaService.instance.iniciar());
       unawaited(_sincronizar(notificar: false));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _pararSincronizacaoAutomatica();
+      PresencaService.instance.parar();
     }
   }
 
@@ -239,13 +244,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unawaited(Supabase.instance.client.removeChannel(canal));
     }
     unawaited(_conectividadeSubscription.cancel());
+    PresencaService.instance.parar();
     super.dispose();
   }
 
   Future<void> _carregarNome() async {
     final nome = await DbService.instance.getNomeUsuario();
     if (!mounted) return;
-    setState(() => _nomeUsuario = nome ?? '');
+    setState(() {
+      _nomeUsuario = nome ?? '';
+    });
     await _atualizarNomeDoPerfil();
     if (!mounted) return;
     if (_nomeUsuario.isEmpty) {
@@ -481,6 +489,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final resultado = await SyncService.instance.sincronizar(
         nomeUsuario: _nomeUsuario,
       );
+      if (resultado['sucesso'] == true) {
+        PresencaService.instance.marcarSincronizado();
+        // Aproveita a conexão para enviar um nome que ficou salvo offline.
+        unawaited(_atualizarNomeDoPerfil());
+      }
       if (mounted) {
         setState(
           () => _ultimaSincronizacaoSucesso = resultado['sucesso'] == true,
@@ -724,14 +737,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.logout_rounded),
-                title: const Text('Sair da conta'),
+                leading: const Icon(Icons.groups_rounded),
+                title: const Text('Usuários'),
+                subtitle: const Text('Quem está no app e a atividade recente'),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
                 onTap: () {
                   Navigator.pop(context);
-                  _sair();
+                  _abrirEquipe();
                 },
               ),
             ],
@@ -746,6 +760,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(builder: (_) => const DiagnosticoSyncScreen()),
+    );
+  }
+
+  Future<void> _abrirEquipe() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const UsuariosPresencaScreen()),
     );
   }
 

@@ -5,6 +5,7 @@ import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
 import '../services/db_service.dart';
 import '../services/sync_service.dart';
+import '../utils/exclusao.dart';
 import '../widgets/esqueleto.dart';
 
 class AquecimentoModelosScreen extends StatefulWidget {
@@ -133,6 +134,14 @@ class _AquecimentoModelosScreenState extends State<AquecimentoModelosScreen> {
         item.modelo.id!,
       );
       if (resultado.limpar) {
+        if (!await podeExcluirPorChaveOuAvisar(
+          context,
+          tabela: 'aquecimentos_modelo',
+          where: 'injetora_id = ? AND modelo_id = ?',
+          argumentos: [widget.injetora.id!, item.modelo.id!],
+        )) {
+          return;
+        }
         await DbService.instance.excluirAquecimentoModelo(
           widget.injetora.id!,
           item.modelo.id!,

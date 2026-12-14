@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:producao_calcados/models/observacao.dart';
 import 'package:producao_calcados/services/db_service.dart';
-import 'package:producao_calcados/services/sync_service.dart';
 import 'package:sqflite/sqflite.dart';
 
 void main() {
@@ -58,6 +57,9 @@ void main() {
       where: 'id = ?',
       whereArgs: [observacaoId],
     );
+    await database.delete('observacao_votos_pendentes');
+    await database.delete('observacao_comentarios_pendentes');
+    await database.delete('observacao_comentarios_removidos');
   });
 
   Future<Observacao> buscar() async {
@@ -184,53 +186,120 @@ void main() {
     expect(observacao.votosNegativos, 1);
   });
 
-  group('votos preservados na sincronização', () {
-    test('mapa remoto com votos é aplicado', () {
-      expect(
-        votosPreservadosNoSync(
-          votosRemotos: {'ana': -1},
-          votosLocais: {'ana': 1},
-          atualizadoRemoto: 100,
-          atualizadoLocal: 200,
-        ),
-        {'ana': -1},
+  group('fila de ações do mural (autor no servidor)', () {
+    test('voto fica pendente com o valor final', () async {
+      await DbService.instance.votarObservacao(
+        id: observacaoId,
+        usuario: 'ana',
+        positivo: true,
       );
+      var fila = await database.query(
+        'observacao_votos_pendentes',
+        where: 'observacao_id = ?',
+        whereArgs: [observacaoId],
+      );
+      expect(fila.single['voto'], 1);
+
+      // Tocar de novo remove o voto: a fila passa a pedir a remoção.
+      await DbService.instance.votarObservacao(
+        id: observacaoId,
+        usuario: 'ana',
+        positivo: true,
+      );
+      fila = await database.query(
+        'observacao_votos_pendentes',
+        where: 'observacao_id = ?',
+        whereArgs: [observacaoId],
+      );
+      expect(fila.single['voto'], 0);
     });
 
-    test('remoto sem votos e mais antigo preserva o voto local', () {
-      expect(
-        votosPreservadosNoSync(
-          votosRemotos: const {},
-          votosLocais: {'ana': 1},
-          atualizadoRemoto: 100,
-          atualizadoLocal: 200,
+    test(
+      'voto antigo do id local entra na fila ao migrar para a conta',
+      () async {
+        await database.update(
+          'observacoes',
+          {
+            'votos_usuarios': '{"local-id":-1}',
+            'votos_positivos': 0,
+            'votos_negativos': 1,
+          },
+          where: 'id = ?',
+          whereArgs: [observacaoId],
+        );
+
+        final alterados = await DbService.instance.migrarVotosDoIdLocal(
+          'local-id',
+          'cloud-id',
+        );
+        expect(alterados, 1);
+
+        final fila = await database.query(
+          'observacao_votos_pendentes',
+          where: 'observacao_id = ?',
+          whereArgs: [observacaoId],
+        );
+        expect(fila.single['voto'], -1);
+      },
+    );
+
+    test('comentário novo entra na fila', () async {
+      final atual = await buscar();
+      await DbService.instance.atualizarObservacao(
+        atual.copyWith(
+          comentarios: [
+            ComentarioObservacao(
+              id: 'c1',
+              texto: 'Comentário',
+              nomeUsuario: 'Ana',
+              usuarioId: 'ana',
+              criadoEm: DateTime.now(),
+            ),
+          ],
         ),
-        {'ana': 1},
       );
+
+      final pendentes = await database.query(
+        'observacao_comentarios_pendentes',
+        where: 'comentario_id = ?',
+        whereArgs: ['c1'],
+      );
+      expect(pendentes, hasLength(1));
+      expect(pendentes.single['texto'], 'Comentário');
     });
 
-    test('remoto sem votos e mais novo limpa o voto local', () {
-      expect(
-        votosPreservadosNoSync(
-          votosRemotos: const {},
-          votosLocais: {'ana': 1},
-          atualizadoRemoto: 300,
-          atualizadoLocal: 200,
+    test('excluir comentário que nunca foi enviado só limpa a fila', () async {
+      final atual = await buscar();
+      await DbService.instance.atualizarObservacao(
+        atual.copyWith(
+          comentarios: [
+            ComentarioObservacao(
+              id: 'c2',
+              texto: 'Some antes do sync',
+              nomeUsuario: 'Ana',
+              usuarioId: 'ana',
+              criadoEm: DateTime.now(),
+            ),
+          ],
         ),
-        isEmpty,
       );
-    });
+      final comComentario = await buscar();
+      await DbService.instance.atualizarObservacao(
+        comComentario.copyWith(comentarios: const []),
+      );
 
-    test('sem voto local não inventa voto', () {
-      expect(
-        votosPreservadosNoSync(
-          votosRemotos: const {},
-          votosLocais: const {},
-          atualizadoRemoto: 100,
-          atualizadoLocal: 200,
-        ),
-        isEmpty,
+      final pendentes = await database.query(
+        'observacao_comentarios_pendentes',
+        where: 'comentario_id = ?',
+        whereArgs: ['c2'],
       );
+      final removidos = await database.query(
+        'observacao_comentarios_removidos',
+        where: 'comentario_id = ?',
+        whereArgs: ['c2'],
+      );
+      expect(pendentes, isEmpty);
+      expect(removidos, isEmpty);
     });
   });
 }

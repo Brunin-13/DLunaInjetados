@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -12,15 +13,31 @@ android {
     ndkVersion = flutter.ndkVersion
 
     // Chave de assinatura de release. O arquivo `android/key.properties` e o
-    // keystore não entram no Git (veja .gitignore). Sem ele, o build de
-    // release cai na chave de debug para não travar o desenvolvimento.
+    // keystore não entram no Git (veja .gitignore). Build de release sem essa
+    // chave falha de propósito: um APK assinado com a chave de debug não
+    // instala por cima do app real e não prova de onde veio. O build de debug
+    // continua funcionando sem keystore.
     val arquivoChave = rootProject.file("key.properties")
     val chaveRelease = Properties().apply {
         if (arquivoChave.exists()) {
             arquivoChave.inputStream().use { load(it) }
         }
     }
-    val temChaveRelease = arquivoChave.exists()
+    val keystoreRelease = chaveRelease.getProperty("storeFile")
+        ?.let { file(it) }
+    val chaveCompleta = arquivoChave.exists() &&
+        keystoreRelease?.exists() == true
+    val pediuRelease = gradle.startParameter.taskNames.any {
+        it.contains("release", ignoreCase = true)
+    }
+
+    if (pediuRelease && !chaveCompleta) {
+        throw GradleException(
+            "Build de release sem chave de assinatura. Crie " +
+                "android/key.properties e o keystore antes de publicar " +
+                "(veja o README). Para testar sem assinar, use --debug."
+        )
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,11 +64,11 @@ android {
     }
 
     signingConfigs {
-        if (temChaveRelease) {
+        if (chaveCompleta) {
             create("release") {
                 keyAlias = chaveRelease.getProperty("keyAlias")
                 keyPassword = chaveRelease.getProperty("keyPassword")
-                storeFile = file(chaveRelease.getProperty("storeFile"))
+                storeFile = keystoreRelease
                 storePassword = chaveRelease.getProperty("storePassword")
             }
         }
@@ -59,11 +76,10 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (temChaveRelease) {
+            signingConfig = if (chaveCompleta) {
                 signingConfigs.getByName("release")
             } else {
-                // Sem chave própria (ex.: clone novo): usa debug temporariamente.
-                signingConfigs.getByName("debug")
+                null
             }
             // O ML Kit usa reflexão; as regras de keep ficam em
             // proguard-rules.pro. Se a leitura de imagem falhar no release,

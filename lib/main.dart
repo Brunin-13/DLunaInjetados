@@ -4,8 +4,15 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
 import 'services/acesso_fabrica.dart';
+import 'services/backup_service.dart';
+import 'services/cache_local_service.dart';
+import 'services/cofre_sessao.dart';
 import 'services/db_service.dart';
+import 'services/dispositivo_service.dart';
+import 'services/presenca_service.dart';
+import 'services/retencao_service.dart';
 import 'services/tema_app.dart';
+import 'screens/dispositivo_revogado_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/entrar_fabrica_screen.dart';
@@ -28,10 +35,33 @@ void main() async {
   temaApp.value = temaSalvo == 'escuro' ? ThemeMode.dark : ThemeMode.light;
 
   runApp(const ProducaoCalcadosApp());
+  unawaited(_manutencaoInicial());
+}
+
+/// Tarefas silenciosas da abertura: conta atual, temporários, retenção e
+/// backup do dia. Nenhuma delas pode impedir o app de abrir.
+Future<void> _manutencaoInicial() async {
+  try {
+    await AcessoFabrica.registrarContaAtual();
+  } catch (_) {
+    // Sem internet: a conta atual é atualizada na próxima verificação.
+  }
+  try {
+    await CacheLocalService.instance.limparAntigos();
+  } catch (_) {
+    // A pasta temporária pode estar indisponível neste sistema.
+  }
+  await RetencaoService.instance.aplicarNaAbertura();
+  await BackupService.instance.backupDiario();
 }
 
 Future<void> _iniciarSupabase() async {
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
+  await Supabase.initialize(
+    url: supabaseUrl,
+    publishableKey: supabaseAnonKey,
+    // A sessão (refresh token) fica no cofre do aparelho, não em texto puro.
+    authOptions: FlutterAuthClientOptions(localStorage: CofreSessao()),
+  );
   // Não faz signOut automático: mantém a sessão de login aberta entre reinicializações.
 }
 
@@ -75,14 +105,19 @@ class ProducaoCalcadosApp extends StatelessWidget {
           // mantendo a leitura confortável em telas grandes.
           builder: (context, child) {
             final media = MediaQuery.of(context);
-            return MediaQuery(
-              data: media.copyWith(
-                textScaler: media.textScaler.clamp(
-                  minScaleFactor: 0.9,
-                  maxScaleFactor: 1.35,
+            return Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) =>
+                  PresencaService.instance.registrarInteracao(),
+              child: MediaQuery(
+                data: media.copyWith(
+                  textScaler: media.textScaler.clamp(
+                    minScaleFactor: 0.9,
+                    maxScaleFactor: 1.35,
+                  ),
                 ),
+                child: child ?? const SizedBox.shrink(),
               ),
-              child: child ?? const SizedBox.shrink(),
             );
           },
           home: const AppRouter(onThemeChanged: alterarModoEscuro),
@@ -365,14 +400,16 @@ class AppRouter extends StatefulWidget {
   State<AppRouter> createState() => _AppRouterState();
 }
 
-class _AppRouterState extends State<AppRouter> {
+class _AppRouterState extends State<AppRouter> with WidgetsBindingObserver {
   StreamSubscription<AuthState>? _assinaturaAuth;
   bool _verificando = true;
   bool _temAcesso = false;
+  bool _dispositivoRevogado = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Reconstrói a rota sempre que o usuário entra ou sai da conta.
     _assinaturaAuth = Supabase.instance.client.auth.onAuthStateChange.listen((
       estado,
@@ -382,9 +419,25 @@ class _AppRouterState extends State<AppRouter> {
       if (estado.event == AuthChangeEvent.signedIn ||
           estado.event == AuthChangeEvent.initialSession) {
         _verificarAcesso();
+      } else if (estado.event == AuthChangeEvent.signedOut) {
+        setState(() {
+          _temAcesso = false;
+          _dispositivoRevogado = false;
+          _verificando = false;
+        });
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _verificarAcesso());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Ao voltar para o app, confere de novo se este aparelho continua liberado.
+    if (state == AppLifecycleState.resumed &&
+        _temAcesso &&
+        Supabase.instance.client.auth.currentSession != null) {
+      _verificarDispositivo();
+    }
   }
 
   /// Pergunta ao banco se a conta logada é membro da fábrica.
@@ -393,6 +446,7 @@ class _AppRouterState extends State<AppRouter> {
       if (mounted) {
         setState(() {
           _temAcesso = false;
+          _dispositivoRevogado = false;
           _verificando = false;
         });
       }
@@ -401,9 +455,44 @@ class _AppRouterState extends State<AppRouter> {
     if (!_verificando && mounted) setState(() => _verificando = true);
     final acesso = await AcessoFabrica.souMembro();
     if (!mounted) return;
+    if (!acesso) {
+      setState(() {
+        _temAcesso = false;
+        _dispositivoRevogado = false;
+        _verificando = false;
+      });
+      return;
+    }
     setState(() {
-      _temAcesso = acesso;
+      _temAcesso = true;
       _verificando = false;
+    });
+    await _verificarDispositivo();
+  }
+
+  Future<void> _verificarDispositivo() async {
+    final estado = await DispositivoService.instance.verificar();
+    if (!mounted) return;
+    setState(() {
+      _dispositivoRevogado = estado == EstadoDispositivo.revogado;
+    });
+  }
+
+  Future<void> _sair() async {
+    try {
+      await AcessoFabrica.sair();
+    } catch (_) {
+      // Sem internet: o cache local já foi limpo.
+    }
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (_) {
+      // A sessão pode já ter expirado; a tela de login aparece mesmo assim.
+    }
+    if (!mounted) return;
+    setState(() {
+      _temAcesso = false;
+      _dispositivoRevogado = false;
     });
   }
 
@@ -413,10 +502,12 @@ class _AppRouterState extends State<AppRouter> {
       _temAcesso = true;
       _verificando = false;
     });
+    unawaited(_verificarDispositivo());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _assinaturaAuth?.cancel();
     super.dispose();
   }
@@ -429,6 +520,12 @@ class _AppRouterState extends State<AppRouter> {
     }
     if (_verificando) {
       return const _CarregandoAcesso();
+    }
+    if (_dispositivoRevogado) {
+      return DispositivoRevogadoScreen(
+        onVerificar: _verificarAcesso,
+        onSair: _sair,
+      );
     }
     if (!_temAcesso) {
       return EntrarFabricaScreen(onEntrou: _marcarAcesso);

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup e transferência entre aparelhos (Android 12+).
+
+  Mesma regra do backup_rules.xml: banco, preferências e arquivos do app não
+  vão para a nuvem nem para um celular novo. Quem troca de aparelho entra de
+  novo e restaura pelo backup do próprio app, na tela de Backup.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
+    </device-transfer>
+</data-extraction-rules>

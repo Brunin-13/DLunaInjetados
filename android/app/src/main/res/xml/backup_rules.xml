@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup do Android (até a API 30).
+
+  O app guarda produção, nomes da equipe, histórico e a sessão de login. Nada
+  disso deve sair do aparelho por backup automático, `adb backup` ou cópia
+  para outro celular. O banco também tem backup próprio em Documentos, que o
+  usuário controla pela tela de Backup.
+-->
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="." />
+</full-backup-content>

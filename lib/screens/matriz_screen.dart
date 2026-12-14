@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../services/db_service.dart';
 import '../services/recarga_por_aba.dart';
 import '../services/sync_service.dart';
+import '../utils/exclusao.dart';
 import '../utils/matriz_numeracao_sort.dart';
 import '../widgets/esqueleto.dart';
 
@@ -156,6 +157,16 @@ class _MatrizScreenState extends State<MatrizScreen>
   }
 
   Future<bool> _excluir(Map<String, dynamic> registro) async {
+    final id = registro['id'] as String?;
+    if (id == null) return false;
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'matriz_qualidade',
+      id: id,
+    )) {
+      return false;
+    }
+    if (!mounted) return false;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

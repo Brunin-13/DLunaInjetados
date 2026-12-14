@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -19,14 +18,55 @@ import '../models/matriz.dart';
 import '../models/observacao.dart';
 import '../models/categoria_material.dart';
 import '../models/dosagem_importada.dart';
+import '../utils/log_seguro.dart';
 
 const _uuid = Uuid();
+
+/// Lançada quando alguém tenta excluir um registro que não adicionou.
+class PermissaoExclusaoException implements Exception {
+  const PermissaoExclusaoException([
+    this.mensagem =
+        'Só quem adicionou este registro pode excluí-lo. '
+        'Você ainda pode editar os dados.',
+  ]);
+
+  final String mensagem;
+
+  @override
+  String toString() => mensagem;
+}
 
 class DbService {
   DbService._privateConstructor();
   static final DbService instance = DbService._privateConstructor();
 
   static Database? _database;
+  static String? _caminhoBanco;
+
+  /// Caminho do arquivo SQLite principal (útil para backup e diagnóstico).
+  String? get caminhoBanco => _caminhoBanco;
+
+  /// Tabelas em que o criador do registro manda na exclusão.
+  ///
+  /// `configuracao` e `conflitos` não entram: são tabelas internas de
+  /// sincronização. `historico` é só inserção e nunca é apagado pelo usuário.
+  static const List<String> tabelasComCriador = [
+    'injetoras',
+    'modelos_sapato',
+    'materiais',
+    'calcados',
+    'injetora_modelos',
+    'aquecimentos_modelo',
+    'configuracoes_injecao',
+    'parametros',
+    'matriz_qualidade',
+    'matrizes',
+    'observacoes',
+    'categorias_material',
+    'subcategorias_material',
+    'materias_disponiveis',
+    'configuracao_geral',
+  ];
 
   Future<void> init() async {
     // Inicializa FFI em plataformas desktop (Windows, Linux, macOS)
@@ -35,6 +75,9 @@ class DbService {
       databaseFactory = databaseFactoryFfi;
     }
     await database;
+    // Uma sincronização interrompida não pode deixar o gatilho de criador
+    // desligado para sempre.
+    await salvarConfiguracao('aplicando_nuvem', '0');
   }
 
   Future<Database> get database async {
@@ -43,10 +86,212 @@ class DbService {
     return _database!;
   }
 
+  /// Fecha o banco para permitir a restauração de um backup.
+  ///
+  /// Depois da troca do arquivo, chame [reabrir] antes de usar o banco de novo.
+  Future<void> fechar() async {
+    final banco = _database;
+    _database = null;
+    if (banco != null && banco.isOpen) {
+      await banco.close();
+    }
+  }
+
+  /// Reabre o banco principal, recriando as tabelas que faltarem.
+  Future<void> reabrir() async {
+    await database;
+  }
+
+  /// Grava o id da conta logada. Os gatilhos usam esse valor para carimbar
+  /// `criado_por` em cada novo registro, inclusive quando o celular está
+  /// offline.
+  Future<void> definirUsuarioAtual(String? id) async {
+    await salvarConfiguracao('id_usuario_atual', id?.trim() ?? '');
+  }
+
+  Future<String?> usuarioAtualId() async {
+    final id = (await lerConfiguracao('id_usuario_atual'))?.trim() ?? '';
+    return id.isEmpty ? null : id;
+  }
+
+  /// Confere se a conta logada pode excluir o registro.
+  ///
+  /// Regra: quem adicionou pode excluir; os demais só podem ler e editar.
+  /// Ao excluir uma máquina, modelo, numeração ou categoria, os registros
+  /// filhos ativos também precisam ser da mesma pessoa: apagar o pai não pode
+  /// levar junto o que outro membro adicionou. Registros antigos sem dono ficam
+  /// reservados ao administrador. Em testes ou antes do primeiro login, a
+  /// checagem é liberada para não travar o app.
+  Future<bool> podeExcluir(String tabela, String id) async {
+    if (!await podeExcluirPorChave(tabela, 'id = ?', [id])) return false;
+
+    Future<bool> filhos(String filha, String where, List<Object?> args) {
+      return podeExcluirPorChave(filha, where, args);
+    }
+
+    switch (tabela) {
+      case 'injetoras':
+        return await filhos('injetora_modelos', 'injetora_id = ?', [id]) &&
+            await filhos('parametros', 'injetora_id = ?', [id]) &&
+            await filhos('aquecimentos_modelo', 'injetora_id = ?', [id]) &&
+            await filhos('configuracoes_injecao', 'injetora_id = ?', [id]) &&
+            await filhos('matriz_qualidade', 'injetora_id = ?', [id]);
+      case 'modelos_sapato':
+        final calcados = await (await database).query(
+          'calcados',
+          columns: ['id'],
+          where: 'modelo_id = ? AND deletado_em IS NULL',
+          whereArgs: [id],
+        );
+        final ids = calcados
+            .map((registro) => registro['id'])
+            .whereType<String>()
+            .toList();
+        var pode =
+            await filhos('calcados', 'modelo_id = ?', [id]) &&
+            await filhos('matriz_qualidade', 'modelo_id = ?', [id]) &&
+            await filhos('injetora_modelos', 'modelo_id = ?', [id]) &&
+            await filhos('aquecimentos_modelo', 'modelo_id = ?', [id]) &&
+            await filhos('materiais', 'modelo_id = ?', [id]) &&
+            await filhos('matrizes', 'modelo_id = ?', [id]) &&
+            await filhos('configuracoes_injecao', 'modelo_id = ?', [id]);
+        if (pode && ids.isNotEmpty) {
+          final marcadores = List.filled(ids.length, '?').join(',');
+          pode = await filhos('parametros', 'calcado_id IN ($marcadores)', ids);
+        }
+        return pode;
+      case 'calcados':
+        return await filhos('parametros', 'calcado_id = ?', [id]) &&
+            await filhos('matriz_qualidade', 'calcado_id = ?', [id]);
+      case 'categorias_material':
+        return filhos('subcategorias_material', 'categoria_id = ?', [id]);
+      default:
+        return true;
+    }
+  }
+
+  /// Versão por chave para tabelas com chave composta (ex.: vínculos).
+  Future<bool> podeExcluirPorChave(
+    String tabela,
+    String where,
+    List<Object?> argumentos,
+  ) async {
+    final db = await database;
+    final registros = await db.query(
+      tabela,
+      columns: ['criado_por'],
+      where: '$where AND deletado_em IS NULL',
+      whereArgs: argumentos,
+    );
+    if (registros.isEmpty) return true;
+    for (final registro in registros) {
+      if (!await _podeExcluirCriador(registro['criado_por'])) return false;
+    }
+    return true;
+  }
+
+  Future<bool> _podeExcluirCriador(Object? criadoPor) async {
+    final atual = await usuarioAtualId();
+    if (atual == null) return true;
+    final criador = criadoPor?.toString().trim() ?? '';
+    if (criador.isEmpty) {
+      // Dados anteriores à função de criador: só o administrador limpa.
+      // O papel guardado precisa ser desta conta: em aparelho compartilhado,
+      // a cópia de quem saiu não empresta o "administrador" para outra pessoa.
+      final dono = (await lerConfiguracao('papel_usuario_id'))?.trim() ?? '';
+      if (dono != atual) return false;
+      return (await lerConfiguracao('papel_usuario')) == 'admin';
+    }
+    return criador == atual;
+  }
+
+  Future<void> _exigirExclusao(String tabela, String id) {
+    return _exigirExclusaoPorChave(tabela, 'id = ?', [id]);
+  }
+
+  Future<void> _exigirExclusaoPorChave(
+    String tabela,
+    String where,
+    List<Object?> argumentos,
+  ) async {
+    if (!await podeExcluirPorChave(tabela, where, argumentos)) {
+      throw const PermissaoExclusaoException();
+    }
+  }
+
+  /// Garante que todos os registros filhos ativos também pertencem à conta.
+  ///
+  /// Usado ao excluir um modelo/máquina: apagar o pai não pode levar junto o
+  /// que outra pessoa adicionou. Filhos de outro dono bloqueiam a exclusão e
+  /// o usuário recebe a explicação.
+  Future<void> _exigirExclusaoDosFilhos(
+    String tabela,
+    String where,
+    List<Object?> argumentos,
+  ) {
+    return _exigirExclusaoPorChave(tabela, where, argumentos);
+  }
+
+  /// Lê o criador atual de uma linha, para que um `INSERT OR REPLACE` feito
+  /// para editar não troque o dono do registro.
+  ///
+  /// Devolve `null` quando a linha ainda não existe (registro novo). Quando a
+  /// linha existe sem dono (dado antigo), devolve `''`, que o gatilho entende
+  /// como "não carimbe": o registro continua reservado ao administrador.
+  Future<String?> _criadorParaRegravar(
+    Database db,
+    String tabela,
+    String id,
+  ) async {
+    final linhas = await db.query(
+      tabela,
+      columns: ['criado_por'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (linhas.isEmpty) return null;
+    return linhas.first['criado_por']?.toString() ?? '';
+  }
+
+  Future<void> _aplicarGatilhosDeCriador(Database db) async {
+    for (final tabela in tabelasComCriador) {
+      final existe = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [tabela],
+      );
+      if (existe.isEmpty) continue;
+      try {
+        await db.execute('ALTER TABLE $tabela ADD COLUMN criado_por TEXT');
+      } catch (_) {
+        // A coluna já existe.
+      }
+      await db.execute('DROP TRIGGER IF EXISTS trg_criador_$tabela');
+      await db.execute('''
+        CREATE TRIGGER trg_criador_$tabela
+        AFTER INSERT ON $tabela
+        WHEN NEW.criado_por IS NULL
+         AND COALESCE((
+               SELECT valor FROM configuracao
+                WHERE chave = 'aplicando_nuvem'
+             ), '0') <> '1'
+        BEGIN
+          UPDATE $tabela
+             SET criado_por = (
+               SELECT valor FROM configuracao
+                WHERE chave = 'id_usuario_atual'
+             )
+           WHERE rowid = NEW.rowid;
+        END
+      ''');
+    }
+  }
+
   Future<Database> _initDatabase() async {
     final dir = await getApplicationDocumentsDirectory();
     final path = join(dir.path, 'producao_calcados.db');
     final caminhoBackup = join(dir.path, 'producao_calcados.backup.db');
+    _caminhoBanco = path;
 
     // Se uma atualização do aplicativo apagou/zerou o banco local (ou o
     // arquivo ficou corrompido), devolve a cópia guardada antes de instalar a
@@ -56,7 +301,7 @@ class DbService {
     try {
       return await openDatabase(
         path,
-        version: 23,
+        version: 26,
         onCreate: _criarTabelas,
         onUpgrade: _onUpgrade,
       );
@@ -66,7 +311,7 @@ class DbService {
       if (await _restaurarBackup(path, caminhoBackup)) {
         return openDatabase(
           path,
-          version: 23,
+          version: 26,
           onCreate: _criarTabelas,
           onUpgrade: _onUpgrade,
         );
@@ -147,7 +392,7 @@ class DbService {
       }
     } catch (erro) {
       // Falha de backup nunca pode impedir a atualização.
-      debugPrint('Backup local ignorado: $erro');
+      LogSeguro.erro('Backup local ignorado', erro);
     }
   }
 
@@ -282,13 +527,19 @@ class DbService {
         nome_usuario TEXT NOT NULL,
         data_hora INTEGER NOT NULL,
         sincronizado INTEGER DEFAULT 0,
-        deletado_em INTEGER
+        deletado_em INTEGER,
+        usuario_id TEXT
       )
     ''');
 
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_historico_data_hora '
       'ON historico(data_hora DESC)',
+    );
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_historico_usuario '
+      'ON historico(usuario_id, data_hora DESC)',
     );
 
     await db.execute('''
@@ -304,7 +555,41 @@ class DbService {
     ''');
 
     await _criarTabelaObservacoes(db);
+    await _criarTabelasAcoesMural(db);
     await _criarTabelasCategoriasMaterial(db);
+    await _aplicarGatilhosDeCriador(db);
+  }
+
+  /// Fila de ações do mural que dependem do servidor (voto e comentário).
+  ///
+  /// O voto e o comentário agora têm autor no banco, então não podem ir junto
+  /// no JSON da anotação. O aparelho guarda a intenção aqui e a sincronização
+  /// chama a RPC certa; a fila só é apagada quando o servidor confirma.
+  Future<void> _criarTabelasAcoesMural(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS observacao_votos_pendentes (
+        observacao_id TEXT PRIMARY KEY,
+        voto INTEGER NOT NULL,
+        atualizado_em INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS observacao_comentarios_pendentes (
+        observacao_id TEXT NOT NULL,
+        comentario_id TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        criado_em INTEGER NOT NULL,
+        PRIMARY KEY (observacao_id, comentario_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS observacao_comentarios_removidos (
+        observacao_id TEXT NOT NULL,
+        comentario_id TEXT NOT NULL,
+        removido_em INTEGER NOT NULL,
+        PRIMARY KEY (observacao_id, comentario_id)
+      )
+    ''');
   }
 
   Future<void> _criarTabelasCategoriasMaterial(Database db) async {
@@ -747,6 +1032,29 @@ class DbService {
       await _tornarInjetoraOpcionalNaMatriz(db);
     }
 
+    if (oldVersion < 24) {
+      // Guarda quem adicionou cada registro: só o criador pode excluir.
+      await _aplicarGatilhosDeCriador(db);
+    }
+
+    if (oldVersion < 25) {
+      // Autor do histórico: a aba Usuários mostra a atividade por pessoa.
+      final colunas = await db.rawQuery('PRAGMA table_info(historico)');
+      if (!colunas.any((coluna) => coluna['name'] == 'usuario_id')) {
+        await db.execute('ALTER TABLE historico ADD COLUMN usuario_id TEXT');
+      }
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_historico_usuario '
+        'ON historico(usuario_id, data_hora DESC)',
+      );
+    }
+
+    if (oldVersion < 26) {
+      // Voto e comentário passam a ter autor no servidor: o aparelho guarda a
+      // intenção numa fila até a RPC confirmar.
+      await _criarTabelasAcoesMural(db);
+    }
+
     // Rede de segurança: se alguma migração antiga deixou de criar uma tabela
     // ou índice, o esquema atual é aplicado sem apagar nada do que já existe.
     await _criarTabelas(db, newVersion);
@@ -1080,6 +1388,54 @@ class DbService {
     return List.generate(maps.length, (i) => Injetora.fromMap(maps[i]));
   }
 
+  /// Injetoras que compartilham pelo menos um modelo com esta.
+  ///
+  /// Usada na cópia de configuração entre máquinas: só faz sentido oferecer
+  /// uma máquina se algum modelo das duas estiver vinculado às duas.
+  Future<List<Injetora>> getInjetorasQueCompartilhamModelo(
+    String injetoraId,
+  ) async {
+    final db = await database;
+    final maps = await db.rawQuery(
+      'SELECT DISTINCT i.* FROM injetoras i '
+      'INNER JOIN injetora_modelos im ON im.injetora_id = i.id '
+      'WHERE i.deletado_em IS NULL AND im.deletado_em IS NULL '
+      'AND i.id <> ? '
+      'AND im.modelo_id IN ('
+      '  SELECT modelo_id FROM injetora_modelos '
+      '   WHERE injetora_id = ? AND deletado_em IS NULL'
+      ') '
+      'ORDER BY i.nome ASC',
+      [injetoraId, injetoraId],
+    );
+    return List.generate(maps.length, (i) => Injetora.fromMap(maps[i]));
+  }
+
+  Future<List<ModeloSapato>> getModelosDaInjetora(String injetoraId) async {
+    final ids = await getModeloIdsVinculadosAInjetora(injetoraId);
+    if (ids.isEmpty) return const [];
+    final db = await database;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final maps = await db.query(
+      'modelos_sapato',
+      where: 'id IN ($placeholders) AND deletado_em IS NULL',
+      whereArgs: ids,
+      orderBy: 'nome ASC',
+    );
+    return List.generate(maps.length, (i) => ModeloSapato.fromMap(maps[i]));
+  }
+
+  Future<List<Calcado>> getCalcadosDoModelo(String modeloId) async {
+    final db = await database;
+    final maps = await db.query(
+      'calcados',
+      where: 'modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [modeloId],
+      orderBy: 'numeracao ASC',
+    );
+    return List.generate(maps.length, (i) => Calcado.fromMap(maps[i]));
+  }
+
   Future<void> registrarAberturaInjetora(String injetoraId) async {
     final chave = 'acessos_injetora_$injetoraId';
     final valorAtual = await lerConfiguracao(chave);
@@ -1184,6 +1540,7 @@ class DbService {
     await db.insert('injetoras', {
       ...injetora.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'injetoras', id),
       'atualizado_em': agora,
       'sincronizado': 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -1216,6 +1573,16 @@ class DbService {
 
   Future<int> excluirInjetora(String id) async {
     final db = await database;
+    await _exigirExclusao('injetoras', id);
+    await _exigirExclusaoDosFilhos('injetora_modelos', 'injetora_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('parametros', 'injetora_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('aquecimentos_modelo', 'injetora_id = ?', [
+      id,
+    ]);
+    await _exigirExclusaoDosFilhos('configuracoes_injecao', 'injetora_id = ?', [
+      id,
+    ]);
+    await _exigirExclusaoDosFilhos('matriz_qualidade', 'injetora_id = ?', [id]);
     final agora = DateTime.now().millisecondsSinceEpoch;
     final dados = {
       'deletado_em': agora,
@@ -1315,6 +1682,7 @@ class DbService {
     await db.insert('materiais', {
       ...material.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'materiais', id),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -1345,6 +1713,7 @@ class DbService {
 
   Future<int> excluirMaterial(String id) async {
     final db = await database;
+    await _exigirExclusao('materiais', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'materiais',
@@ -1391,6 +1760,7 @@ class DbService {
     await db.insert('modelos_sapato', {
       ...modelo.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'modelos_sapato', id),
       'atualizado_em': agora,
       'sincronizado': 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -1423,6 +1793,36 @@ class DbService {
 
   Future<int> excluirModelo(String id) async {
     final db = await database;
+    await _exigirExclusao('modelos_sapato', id);
+    await _exigirExclusaoDosFilhos('calcados', 'modelo_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('matriz_qualidade', 'modelo_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('injetora_modelos', 'modelo_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('aquecimentos_modelo', 'modelo_id = ?', [
+      id,
+    ]);
+    await _exigirExclusaoDosFilhos('materiais', 'modelo_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('matrizes', 'modelo_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('configuracoes_injecao', 'modelo_id = ?', [
+      id,
+    ]);
+    final calcadosDoModelo = await db.query(
+      'calcados',
+      columns: ['id'],
+      where: 'modelo_id = ? AND deletado_em IS NULL',
+      whereArgs: [id],
+    );
+    final idsCalcados = calcadosDoModelo
+        .map((registro) => registro['id'])
+        .whereType<String>()
+        .toList();
+    if (idsCalcados.isNotEmpty) {
+      final marcadores = List.filled(idsCalcados.length, '?').join(',');
+      await _exigirExclusaoDosFilhos(
+        'parametros',
+        'calcado_id IN ($marcadores)',
+        idsCalcados,
+      );
+    }
     final agora = DateTime.now().millisecondsSinceEpoch;
     final dados = {
       'deletado_em': agora,
@@ -1522,6 +1922,7 @@ class DbService {
     await db.insert('calcados', {
       ...calcado.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'calcados', id),
       'atualizado_em': agora,
       'sincronizado': 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -1541,6 +1942,9 @@ class DbService {
 
   Future<int> excluirCalcado(String id) async {
     final db = await database;
+    await _exigirExclusao('calcados', id);
+    await _exigirExclusaoDosFilhos('parametros', 'calcado_id = ?', [id]);
+    await _exigirExclusaoDosFilhos('matriz_qualidade', 'calcado_id = ?', [id]);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.transaction((txn) async {
       final dados = {
@@ -1606,6 +2010,7 @@ class DbService {
     await db.insert('matrizes', {
       ...matriz.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'matrizes', id),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -1636,6 +2041,7 @@ class DbService {
 
   Future<int> excluirMatriz(String id) async {
     final db = await database;
+    await _exigirExclusao('matrizes', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'matrizes',
@@ -1700,6 +2106,13 @@ class DbService {
   ) async {
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
+    final existente = await db.query(
+      'injetora_modelos',
+      columns: ['criado_por'],
+      where: 'injetora_id = ? AND modelo_id = ?',
+      whereArgs: [injetoraId, modeloId],
+      limit: 1,
+    );
     await db.insert('injetora_modelos', {
       'injetora_id': injetoraId,
       'modelo_id': modeloId,
@@ -1707,6 +2120,9 @@ class DbService {
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
+      'criado_por': existente.isEmpty
+          ? null
+          : (existente.first['criado_por'] ?? ''),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -1715,6 +2131,11 @@ class DbService {
     String modeloId,
   ) async {
     final db = await database;
+    await _exigirExclusaoPorChave(
+      'injetora_modelos',
+      'injetora_id = ? AND modelo_id = ?',
+      [injetoraId, modeloId],
+    );
     final agora = DateTime.now().millisecondsSinceEpoch;
     final dados = {
       'deletado_em': agora,
@@ -1827,6 +2248,9 @@ class DbService {
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
+      'criado_por': existente.isEmpty
+          ? null
+          : (existente.first['criado_por'] ?? ''),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
   }
@@ -1836,6 +2260,11 @@ class DbService {
     String modeloId,
   ) async {
     final db = await database;
+    await _exigirExclusaoPorChave(
+      'aquecimentos_modelo',
+      'injetora_id = ? AND modelo_id = ?',
+      [injetoraId, modeloId],
+    );
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'aquecimentos_modelo',
@@ -1939,6 +2368,9 @@ class DbService {
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
+      'criado_por': existente.isEmpty
+          ? null
+          : (existente.first['criado_por'] ?? ''),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return id;
   }
@@ -1996,12 +2428,16 @@ class DbService {
       ...configuracao.toMap(),
       'sincronizado': 0,
       'deletado_em': null,
+      'criado_por': existentes.isEmpty
+          ? null
+          : (existentes.first['criado_por'] ?? ''),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     return registroId;
   }
 
   Future<int> excluirConfiguracaoGeral(String id) async {
     final db = await database;
+    await _exigirExclusao('configuracao_geral', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'configuracao_geral',
@@ -2041,6 +2477,7 @@ class DbService {
     await db.insert('parametros', {
       ...parametro.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'parametros', id),
       'atualizado_em': agora,
       'sincronizado': 0,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -2105,6 +2542,7 @@ class DbService {
     }
 
     final db = await database;
+    final usuarioId = await usuarioAtualId();
     return db.transaction((txn) async {
       final injetoras = await txn.query(
         'injetoras',
@@ -2166,6 +2604,7 @@ class DbService {
           valorNovo: nome,
           contexto: 'Importado de uma imagem',
           nomeUsuario: nomeUsuario,
+          usuarioId: usuarioId,
           dataHora: agora,
         );
       }
@@ -2227,6 +2666,7 @@ class DbService {
             valorNovo: item.numeracao.trim(),
             contexto: nome,
             nomeUsuario: nomeUsuario,
+            usuarioId: usuarioId,
             dataHora: agora,
           );
         }
@@ -2263,6 +2703,7 @@ class DbService {
           valorNovo: 'dosagem=${item.dosagemGramas}',
           contexto: '$nomeInjetora · $nome · Calçado ${item.numeracao.trim()}',
           nomeUsuario: nomeUsuario,
+          usuarioId: usuarioId,
           dataHora: agora,
         );
       }
@@ -2348,6 +2789,7 @@ class DbService {
     required String contexto,
     required String nomeUsuario,
     required int dataHora,
+    String? usuarioId,
   }) async {
     await txn.insert('historico', {
       'id': _uuid.v4(),
@@ -2358,6 +2800,7 @@ class DbService {
       'valor_novo': valorNovo,
       'contexto': contexto,
       'nome_usuario': nomeUsuario,
+      'usuario_id': usuarioId,
       'data_hora': dataHora,
       'sincronizado': 0,
     });
@@ -2376,6 +2819,7 @@ class DbService {
 
   Future<int> excluirParametro(String id) async {
     final db = await database;
+    await _exigirExclusao('parametros', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return await db.update(
       'parametros',
@@ -2449,6 +2893,285 @@ class DbService {
     });
   }
 
+  /// Copia dosagem, fluxo, pressão e tempo de ciclo de uma numeração para
+  /// outras — na mesma máquina ou em outra máquina vinculada ao mesmo modelo.
+  ///
+  /// Campos vazios na origem não apagam nada no destino. Sem `sobrescrever`,
+  /// só preenche o que ainda está vazio em cada numeração de destino.
+  /// Devolve quantas numerações foram gravadas.
+  Future<int> copiarParametros({
+    required String injetoraOrigemId,
+    required String calcadoOrigemId,
+    required String injetoraDestinoId,
+    required Iterable<String> calcadoDestinoIds,
+    required Set<String> campos,
+    bool sobrescrever = false,
+    String nomeUsuario = '',
+  }) async {
+    final destinos = calcadoDestinoIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (injetoraOrigemId == injetoraDestinoId) {
+      destinos.remove(calcadoOrigemId);
+    }
+    if (destinos.isEmpty) {
+      throw const FormatException(
+        'Escolha pelo menos uma numeração de destino.',
+      );
+    }
+
+    return _copiarParametros(
+      injetoraOrigemId: injetoraOrigemId,
+      injetoraDestinoId: injetoraDestinoId,
+      pares: {calcadoOrigemId: destinos},
+      campos: campos,
+      sobrescrever: sobrescrever,
+      nomeUsuario: nomeUsuario,
+      ignorarOrigemVazia: false,
+    );
+  }
+
+  /// Copia cada numeração para ela mesma em outra máquina.
+  ///
+  /// Serve para levar a configuração toda de uma máquina para outra: 33 vai
+  /// para 33, 34 para 34, e assim por diante. Numerações sem valores na
+  /// origem são ignoradas. Devolve quantas foram gravadas no destino.
+  Future<int> copiarParametrosPorNumeracao({
+    required String injetoraOrigemId,
+    required String injetoraDestinoId,
+    required Iterable<String> calcadoIds,
+    required Set<String> campos,
+    bool sobrescrever = false,
+    String nomeUsuario = '',
+  }) async {
+    if (injetoraOrigemId == injetoraDestinoId) {
+      throw const FormatException(
+        'Escolha uma máquina de destino diferente da origem.',
+      );
+    }
+    final ids = calcadoIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (ids.isEmpty) {
+      throw const FormatException('Escolha pelo menos uma numeração.');
+    }
+
+    return _copiarParametros(
+      injetoraOrigemId: injetoraOrigemId,
+      injetoraDestinoId: injetoraDestinoId,
+      pares: {
+        for (final id in ids) id: {id},
+      },
+      campos: campos,
+      sobrescrever: sobrescrever,
+      nomeUsuario: nomeUsuario,
+      ignorarOrigemVazia: true,
+    );
+  }
+
+  Future<int> _copiarParametros({
+    required String injetoraOrigemId,
+    required String injetoraDestinoId,
+    required Map<String, Set<String>> pares,
+    required Set<String> campos,
+    required bool sobrescrever,
+    required String nomeUsuario,
+    required bool ignorarOrigemVazia,
+  }) async {
+    const colunas = <String, String>{
+      'dosagem': 'dosagem_gramas',
+      'fluxo': 'fluxo',
+      'pressao': 'pressao',
+      'tempo': 'tempo_ciclo_segundos',
+    };
+    if (campos.isEmpty) {
+      throw const FormatException('Escolha pelo menos um valor para copiar.');
+    }
+    for (final campo in campos) {
+      if (!colunas.containsKey(campo)) {
+        throw ArgumentError.value(campo, 'campos');
+      }
+    }
+
+    final db = await database;
+    final usuarioId = await usuarioAtualId();
+    final agora = DateTime.now().millisecondsSinceEpoch;
+
+    return db.transaction((txn) async {
+      final primeiraOrigem = pares.keys.first;
+      final calcadoOrigem = await txn.query(
+        'calcados',
+        columns: ['modelo_id'],
+        where: 'id = ?',
+        whereArgs: [primeiraOrigem],
+        limit: 1,
+      );
+      if (calcadoOrigem.isEmpty) {
+        throw StateError('Numeração de origem não encontrada.');
+      }
+      final modeloId = calcadoOrigem.first['modelo_id'] as String;
+
+      // Copiar para uma máquina onde o modelo não está vinculado criaria
+      // parâmetros que ninguém vê na tela daquela máquina.
+      final vinculo = await txn.query(
+        'injetora_modelos',
+        columns: ['injetora_id'],
+        where: 'injetora_id = ? AND modelo_id = ? AND deletado_em IS NULL',
+        whereArgs: [injetoraDestinoId, modeloId],
+        limit: 1,
+      );
+      if (vinculo.isEmpty) {
+        throw StateError('O modelo não está vinculado à máquina de destino.');
+      }
+
+      final destinos = <String>{for (final lista in pares.values) ...lista};
+      final numeracoes = <String, String>{};
+      final calcados = await txn.query(
+        'calcados',
+        columns: ['id', 'numeracao'],
+        where: 'id IN (${List.filled(destinos.length, '?').join(', ')})',
+        whereArgs: destinos.toList(),
+      );
+      for (final calcado in calcados) {
+        numeracoes[calcado['id'] as String] =
+            calcado['numeracao'] as String? ?? '';
+      }
+
+      final injetoraLinhas = await txn.query(
+        'injetoras',
+        columns: ['nome'],
+        where: 'id = ?',
+        whereArgs: [injetoraDestinoId],
+        limit: 1,
+      );
+      final modeloLinhas = await txn.query(
+        'modelos_sapato',
+        columns: ['nome'],
+        where: 'id = ?',
+        whereArgs: [modeloId],
+        limit: 1,
+      );
+      final nomeInjetora = injetoraLinhas.isEmpty
+          ? null
+          : injetoraLinhas.first['nome'] as String?;
+      final nomeModelo = modeloLinhas.isEmpty
+          ? null
+          : modeloLinhas.first['nome'] as String?;
+
+      var gravadas = 0;
+
+      for (final entrada in pares.entries) {
+        final origem = await txn.query(
+          'parametros',
+          where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
+          whereArgs: [injetoraOrigemId, entrada.key],
+          limit: 1,
+        );
+        if (origem.isEmpty) {
+          if (ignorarOrigemVazia) continue;
+          throw StateError('A numeração de origem ainda não tem valores.');
+        }
+
+        final valores = <String, Object?>{};
+        for (final campo in campos) {
+          final coluna = colunas[campo]!;
+          final valor = origem.first[coluna];
+          if (valor != null && (valor is! num || valor > 0)) {
+            valores[coluna] = valor;
+          }
+        }
+        if (valores.isEmpty) {
+          if (ignorarOrigemVazia) continue;
+          throw StateError('A numeração de origem ainda não tem valores.');
+        }
+
+        final resumo = valores.entries
+            .map((item) => '${item.key}=${item.value}')
+            .join(', ');
+
+        for (final calcadoDestinoId in entrada.value) {
+          final contexto = [
+            if (nomeInjetora != null && nomeInjetora.isNotEmpty) nomeInjetora,
+            if (nomeModelo != null && nomeModelo.isNotEmpty) nomeModelo,
+            'Calçado ${numeracoes[calcadoDestinoId] ?? ''}',
+          ].join(' · ');
+
+          final atual = await txn.query(
+            'parametros',
+            where: 'injetora_id = ? AND calcado_id = ? AND deletado_em IS NULL',
+            whereArgs: [injetoraDestinoId, calcadoDestinoId],
+            limit: 1,
+          );
+
+          if (atual.isEmpty) {
+            final id = _uuid.v4();
+            await txn.insert('parametros', {
+              'id': id,
+              'injetora_id': injetoraDestinoId,
+              'calcado_id': calcadoDestinoId,
+              ...valores,
+              'criado_em': agora,
+              'atualizado_em': agora,
+              'sincronizado': 0,
+              'deletado_em': null,
+            });
+            gravadas++;
+            await _adicionarHistoricoNaTransacao(
+              txn,
+              tipo: 'parametro',
+              tabela: 'parametros',
+              registroId: id,
+              campo: 'copia_configuracao',
+              valorNovo: resumo,
+              contexto: contexto,
+              nomeUsuario: nomeUsuario,
+              dataHora: agora,
+              usuarioId: usuarioId,
+            );
+            continue;
+          }
+
+          final alteracoes = <String, Object?>{};
+          for (final entrada in valores.entries) {
+            final valorAtual = atual.first[entrada.key];
+            final vazio =
+                valorAtual == null || (valorAtual is num && valorAtual <= 0);
+            if (sobrescrever || vazio) {
+              alteracoes[entrada.key] = entrada.value;
+            }
+          }
+          if (alteracoes.isEmpty) continue;
+
+          alteracoes['atualizado_em'] = agora;
+          alteracoes['sincronizado'] = 0;
+          await txn.update(
+            'parametros',
+            alteracoes,
+            where: 'id = ?',
+            whereArgs: [atual.first['id']],
+          );
+          gravadas++;
+          await _adicionarHistoricoNaTransacao(
+            txn,
+            tipo: 'parametro',
+            tabela: 'parametros',
+            registroId: atual.first['id'] as String,
+            campo: 'copia_configuracao',
+            valorNovo: resumo,
+            contexto: contexto,
+            nomeUsuario: nomeUsuario,
+            dataHora: agora,
+            usuarioId: usuarioId,
+          );
+        }
+      }
+
+      return gravadas;
+    });
+  }
+
   Future<String> inserirRegistroMatriz(RegistroMatriz registro) async {
     final db = await database;
     final id = registro.id ?? _uuid.v4();
@@ -2456,6 +3179,7 @@ class DbService {
     await db.insert('matriz_qualidade', {
       ...registro.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'matriz_qualidade', id),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -2465,6 +3189,7 @@ class DbService {
 
   Future<int> excluirRegistroMatriz(String id) async {
     final db = await database;
+    await _exigirExclusao('matriz_qualidade', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'matriz_qualidade',
@@ -2497,6 +3222,7 @@ class DbService {
       'valor_novo': valorNovo,
       'contexto': contexto,
       'nome_usuario': nomeUsuario,
+      'usuario_id': await usuarioAtualId(),
       'data_hora': DateTime.now().millisecondsSinceEpoch,
       'sincronizado': 0,
     });
@@ -2603,11 +3329,21 @@ class DbService {
       cor: observacao.cor,
       comentarios: observacao.comentarios,
     );
-    await db.insert('observacoes', {
-      ...nova.toMap(),
-      'sincronizado': 0,
-      'deletado_em': null,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    final criadoPor = await _criadorParaRegravar(db, 'observacoes', id);
+    await db.transaction((txn) async {
+      await txn.insert('observacoes', {
+        ...nova.toMap(),
+        'criado_por': criadoPor,
+        'sincronizado': 0,
+        'deletado_em': null,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _registrarAcoesDeComentarios(
+        txn,
+        id,
+        const <ComentarioObservacao>[],
+        nova.comentarios,
+      );
+    });
     return id;
   }
 
@@ -2619,23 +3355,101 @@ class DbService {
     }
     final db = await database;
     final agora = DateTime.now().millisecondsSinceEpoch;
-    return db.update(
-      'observacoes',
-      {
-        ...observacao.toMap(),
-        'texto': observacao.texto.trim(),
-        'nome_usuario': observacao.nomeUsuario.trim(),
-        'atualizado_em': agora,
-        'sincronizado': 0,
-        'deletado_em': null,
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return db.transaction((txn) async {
+      final linhas = await txn.query(
+        'observacoes',
+        columns: ['comentarios'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      final antes = linhas.isEmpty
+          ? const <ComentarioObservacao>[]
+          : Observacao.decodeComentarios(linhas.first['comentarios']);
+      final quantidade = await txn.update(
+        'observacoes',
+        {
+          ...observacao.toMap(),
+          'texto': observacao.texto.trim(),
+          'nome_usuario': observacao.nomeUsuario.trim(),
+          'atualizado_em': agora,
+          'sincronizado': 0,
+          'deletado_em': null,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await _registrarAcoesDeComentarios(
+        txn,
+        id,
+        antes,
+        observacao.comentarios,
+      );
+      return quantidade;
+    });
+  }
+
+  /// Compara a lista de comentários antes e depois e guarda o que precisa ir
+  /// para o servidor.
+  ///
+  /// O comentário em si continua na anotação local (para funcionar offline),
+  /// mas o autor só é carimbado quando a RPC `comentar_observacao` recebe o
+  /// texto. Excluir um comentário que ainda não chegou ao servidor só limpa a
+  /// fila; excluir um que já chegou agenda a remoção.
+  Future<void> _registrarAcoesDeComentarios(
+    DatabaseExecutor db,
+    String observacaoId,
+    List<ComentarioObservacao> antes,
+    List<ComentarioObservacao> depois,
+  ) async {
+    final idsAntes = {for (final c in antes) c.id};
+    final idsDepois = {for (final c in depois) c.id};
+    final agora = DateTime.now().millisecondsSinceEpoch;
+
+    for (final comentario in depois) {
+      if (idsAntes.contains(comentario.id)) continue;
+      if (comentario.texto.trim().isEmpty) continue;
+      await db.insert('observacao_comentarios_pendentes', {
+        'observacao_id': observacaoId,
+        'comentario_id': comentario.id,
+        'texto': comentario.texto.trim(),
+        'criado_em': comentario.criadoEm.millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.delete(
+        'observacao_comentarios_removidos',
+        where: 'observacao_id = ? AND comentario_id = ?',
+        whereArgs: [observacaoId, comentario.id],
+      );
+    }
+
+    for (final comentario in antes) {
+      if (idsDepois.contains(comentario.id)) continue;
+      final pendente = await db.query(
+        'observacao_comentarios_pendentes',
+        columns: ['comentario_id'],
+        where: 'observacao_id = ? AND comentario_id = ?',
+        whereArgs: [observacaoId, comentario.id],
+        limit: 1,
+      );
+      if (pendente.isNotEmpty) {
+        await db.delete(
+          'observacao_comentarios_pendentes',
+          where: 'observacao_id = ? AND comentario_id = ?',
+          whereArgs: [observacaoId, comentario.id],
+        );
+        continue;
+      }
+      await db.insert('observacao_comentarios_removidos', {
+        'observacao_id': observacaoId,
+        'comentario_id': comentario.id,
+        'removido_em': agora,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   Future<int> excluirObservacao(String id) async {
     final db = await database;
+    await _exigirExclusao('observacoes', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'observacoes',
@@ -2723,6 +3537,15 @@ class DbService {
         where: 'id = ?',
         whereArgs: [id],
       );
+
+      // O voto do usuário é aplicado na cópia local na hora (funciona offline)
+      // e fica na fila para a RPC carimbar o autor no servidor.
+      await txn.insert('observacao_votos_pendentes', {
+        'observacao_id': id,
+        'voto': novoVoto,
+        'atualizado_em': agora,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
       return novoVoto;
     });
   }
@@ -2764,6 +3587,16 @@ class DbService {
           where: 'id = ?',
           whereArgs: [linha['id']],
         );
+        // O voto antigo também precisa chegar ao servidor, que agora é dono da
+        // contagem. Sem isso, o próximo download apagaria o voto local.
+        final votoFinal = votos[para];
+        if (votoFinal == 1 || votoFinal == -1) {
+          await txn.insert('observacao_votos_pendentes', {
+            'observacao_id': linha['id'],
+            'voto': votoFinal,
+            'atualizado_em': DateTime.now().millisecondsSinceEpoch,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
         alterados++;
       }
     });
@@ -2789,6 +3622,7 @@ class DbService {
     await db.insert('categorias_material', {
       ...categoria.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'categorias_material', id),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -2809,6 +3643,12 @@ class DbService {
 
   Future<int> excluirCategoriaMaterial(String id) async {
     final db = await database;
+    await _exigirExclusao('categorias_material', id);
+    await _exigirExclusaoDosFilhos(
+      'subcategorias_material',
+      'categoria_id = ?',
+      [id],
+    );
     final agora = DateTime.now().millisecondsSinceEpoch;
     await db.update(
       'subcategorias_material',
@@ -2865,6 +3705,11 @@ class DbService {
     await db.insert('subcategorias_material', {
       ...subcategoria.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(
+        db,
+        'subcategorias_material',
+        id,
+      ),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -2887,6 +3732,7 @@ class DbService {
 
   Future<int> excluirSubcategoriaMaterial(String id) async {
     final db = await database;
+    await _exigirExclusao('subcategorias_material', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'subcategorias_material',
@@ -2927,6 +3773,7 @@ class DbService {
     await db.insert('materias_disponiveis', {
       ...materia.toMap(),
       'id': id,
+      'criado_por': await _criadorParaRegravar(db, 'materias_disponiveis', id),
       'atualizado_em': agora,
       'sincronizado': 0,
       'deletado_em': null,
@@ -2947,6 +3794,7 @@ class DbService {
 
   Future<int> excluirMateriaDisponivel(String id) async {
     final db = await database;
+    await _exigirExclusao('materias_disponiveis', id);
     final agora = DateTime.now().millisecondsSinceEpoch;
     return db.update(
       'materias_disponiveis',

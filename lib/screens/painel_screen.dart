@@ -602,72 +602,90 @@ class _PainelScreenState extends State<PainelScreen>
     return [
       _cartaoInjetoraEmDestaque(completas: completas, pendentes: pendentes),
       const SizedBox(height: 20),
-      Text(
-        'Parâmetros por numeração',
-        style: Theme.of(
-          context,
-        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        'Compare os valores cadastrados nesta máquina.',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+      _cartaoParametros(maiorValor: maiorValor, valores: valores),
+    ];
+  }
+
+  /// Lista de parâmetros escondida atrás de um cabeçalho.
+  ///
+  /// O painel abre com o essencial (máquina e classificações); os gráficos por
+  /// numeração só ocupam espaço quando a pessoa toca no cabeçalho.
+  Widget _cartaoParametros({
+    required double maiorValor,
+    required List<double> valores,
+  }) {
+    final cores = Theme.of(context).colorScheme;
+
+    if (_itens.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              const Text(
+                'Vincule um modelo e cadastre numerações para ver os gráficos.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _abrirInjetora,
+                icon: const Icon(Icons.factory_outlined),
+                label: const Text('Abrir máquina e configurar'),
+              ),
+            ],
+          ),
         ),
-      ),
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+      );
+    }
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        leading: Icon(Icons.insights_rounded, color: cores.primary),
+        title: Text(
+          'Parâmetros por numeração',
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          'Compare os valores cadastrados nesta máquina.',
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
+        ),
         children: [
-          _categoriaChip('dosagem', 'Dosagem', Icons.scale_outlined),
-          _categoriaChip('fluxo', 'Fluxo', Icons.water_drop_outlined),
-          _categoriaChip('pressao', 'Pressão', Icons.speed_outlined),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _categoriaChip('dosagem', 'Dosagem', Icons.scale_outlined),
+                _categoriaChip('fluxo', 'Fluxo', Icons.water_drop_outlined),
+                _categoriaChip('pressao', 'Pressão', Icons.speed_outlined),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (valores.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Ainda não há valores para exibir nesta categoria.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: cores.onSurfaceVariant),
+              ),
+            )
+          else
+            for (final item in _itens) _graficoLinha(item, maiorValor),
         ],
       ),
-      const SizedBox(height: 12),
-      if (_itens.isEmpty)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                const Text(
-                  'Vincule um modelo e cadastre numerações para ver os gráficos.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _abrirInjetora,
-                  icon: const Icon(Icons.factory_outlined),
-                  label: const Text('Abrir máquina e configurar'),
-                ),
-              ],
-            ),
-          ),
-        )
-      else if (valores.isEmpty)
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.all(20),
-            child: Text(
-              'Ainda não há valores para exibir nesta categoria.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        )
-      else
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
-                for (final item in _itens) _graficoLinha(item, maiorValor),
-              ],
-            ),
-          ),
-        ),
-    ];
+    );
   }
 
   Color _corClassificacao(String? classificacao) {

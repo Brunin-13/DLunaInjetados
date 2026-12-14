@@ -4,22 +4,30 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 
 ## O que o app faz
 
-- **Acesso:** não exige conta. O operador informa apenas o nome, salvo neste aparelho.
+- **Acesso:** exige login e o **código da fábrica**. O nome de exibição é salvo no aparelho e em `perfis`, e o código só vale para contas que ainda não são membros.
 - **Injetoras:** cadastro, edição e exclusão de máquinas. Cada uma mostra quantos modelos estão vinculados.
 - **Modelos de sapato:** cadastro com nome, pares por hora (aceita números e letras, ex.: `120` ou `100-130`), código, cor e observações. O valor de pares por hora aparece como descrição do modelo na lista. Inclui busca e edição rápida pelo ícone de engrenagem dentro do modelo.
 - **Importação por imagem (Android):** tira uma foto ou escolhe uma imagem para reconhecer localmente o modelo, as numerações, as dosagens, o fluxo e a pressão. O modelo é criado se não existir ou reaproveitado se já existir, e os dados entram nas abas correspondentes. Revise e corrija antes de salvar; configurações existentes não são sobrescritas.
-- **Atualização no Android:** verifica uma nova versão ao abrir o app e permite baixar o APK do GitHub Releases. A instalação é confirmada pelo Android e preserva os dados locais.
-- **Navegação por categorias:** telas agrupadas em menus verticais expansíveis; no celular, o menu abre pelo botão ☰, e no computador permanece visível à esquerda.
+- **Atualização no Android:** verifica uma nova versão ao abrir o app e permite baixar o APK do GitHub Releases. A instalação é confirmada pelo Android e preserva os dados locais. Quando há versão nova, **Configurações → Atualizações** mostra uma bolinha laranja ao lado da seta.
+- **Navegação:** quatro abas no celular (Início, Classificar, Máquinas e Mais); no computador, o menu lateral fica visível à esquerda.
 - **Peso do calçado:** peso real em gramas cadastrado por modelo e numeração, separado da dosagem da injetora.
 - **Materiais por modelo:** cadastro de título, densidade (g/cm³), volume (cm³) e peso (g).
 - **Configuração geral:** várias fichas independentes de máquinas, cada uma com um modelo (ex.: 6607) e os parâmetros que você quiser (Resfriamento, Temperatura Bico, Zona 1, Zona 2, Pressão, Fluxo...). Dá para criar quantas fichas e quantos parâmetros precisar; campos em branco não são salvos. Em bases Supabase existentes, aplique as migrations `supabase/migrations/20261201_configuracoes_injecao.sql` e `supabase/migrations/20261201_configuracao_geral.sql` antes de sincronizar.
 - **Matrizes por modelo:** dentro de cada modelo, a aba **Matriz** permite criar quantas matrizes precisar; cada uma tem apenas o nome e o bico em **mm**. Em bases Supabase existentes, aplique `supabase/migrations/20261201_matrizes.sql` antes de sincronizar.
 - **Dosagem por peso:** vincula modelos a injetoras com peso em gramas, tempo de ciclo e observação. Uma máquina pode ter vários modelos, cada um com seu próprio peso.
+- **Copiar configuração:** na tela do modelo dentro da máquina, o botão de copiar leva dosagem, fluxo, pressão e tempo de ciclo de uma numeração para várias — na mesma máquina ou em outra máquina vinculada ao modelo. Por padrão só completa o que estiver vazio; a opção **Substituir valores já preenchidos** troca o que já existe. A cópia entra na fila de sincronização como qualquer edição e fica registrada no histórico.
 - **Histórico:** registra quem alterou, o que mudou (valor antigo e novo) e quando. Filtrável por máquina ou modelo.
 - **Offline-first:** funciona sem internet, salvando localmente no SQLite. Ao detectar que a rede voltou, tenta sincronizar automaticamente; também tenta novamente ao reabrir o app. O botão de nuvem continua disponível para sincronização manual.
 - **Sincronização rápida:** as alterações são enviadas assim que são salvas e os outros aparelhos recebem um aviso em tempo real (Supabase Realtime) para atualizar as telas abertas. Como reserva, o app sincroniza automaticamente a cada 30 segundos enquanto estiver aberto.
-- **Limpeza automática:** depois de confirmar na nuvem, o app remove silenciosamente do aparelho o que não é mais necessário (registros já excluídos, histórico com mais de 90 dias e conflitos resolvidos) e compacta o banco local. Os dados ativos permanecem no aparelho para o uso offline.
+- **Retenção configurável:** depois de confirmar na nuvem, o app remove silenciosamente do aparelho o que não é mais necessário. Os prazos padrão são 30 dias para o histórico, 60 dias para o mural e 30 dias para registros excluídos; podem ser ajustados em **Configurações → Armazenamento e retenção**. Nada com alteração pendente (`sincronizado = 0`) é apagado, e o histórico antigo continua consultável na nuvem quando há conexão.
+- **Backup diário:** o app cria uma cópia compactada do banco uma vez por dia, guarda os 7 arquivos mais recentes, testa a restauração e permite voltar a uma cópia anterior. Também mantém a cópia de segurança feita antes de cada atualização.
+- **Papéis:** o primeiro membro vira **administrador**; os demais entram como **operador**. O administrador gerencia membros, papéis, aparelhos e backup pela **Área Admin**, e vê em **Registro de ações** quem trocou papel, removeu membro, revogou ou autorizou um aparelho.
+- **Equipe em tempo real:** em **Mais → Usuários**, qualquer membro vê quem está no app, o status escolhido (Disponível, Ausente, Não perturbar ou Invisível), o último sincronismo, as alterações do dia e a atividade recente de cada pessoa. Em **Mais → Administração de usuários** (só admin) ficam os membros, papéis e aparelhos. Cada membro altera somente o próprio status; ninguém revoga acesso por essa aba.
+- **Presença:** enquanto o app está aberto, o aparelho envia um sinal a cada 60 segundos. Depois de 10 minutos sem uso o status vira **Ausente**; depois de 10 minutos sem sinal, **Offline**. Quem escolhe **Invisível** continua usando o app normalmente, mas os outros veem **Offline** — o valor real só aparece para a própria pessoa.
+- **Aparelhos:** cada celular ou computador é registrado e pode ser revogado à distância quando for perdido, trocado ou emprestado. A revogação encerra a sessão no servidor e vale na API, não só na tela: o aparelho deixa de ler e gravar mesmo com o token ainda válido.
+- **Privacidade:** aviso interno explica o que é guardado, para quê, por quanto tempo e quem vê, além dos direitos da equipe (LGPD). No servidor, o histórico é mantido por até 24 meses. A sessão de login fica no cofre do aparelho e o backup automático do Android está desligado para o app.
 - **Proteção dos dados:** o acesso exige login e o **código da fábrica**. O banco (RLS) só libera leitura e gravação para contas que são membros; a chave publicável, sozinha (ela fica dentro do APK), não acessa nada. Nunca inclua a chave `service_role` no aplicativo.
+- **Autoria dos registros:** quem adicionou um registro pode excluí-lo; os outros membros continuam podendo ler e editar. A regra vale no aparelho e no banco (gatilhos da migration `20261215_quem_criou_pode_excluir.sql`), não é só um botão escondido. Dados antigos, sem dono, ficam reservados ao administrador.
 
 ## Telas
 
@@ -28,27 +36,29 @@ App mobile (Android e iOS) para controle de produção em fábrica de calçados 
 | Injetoras | Lista todas as máquinas cadastradas. Botão "+" para adicionar. |
 | Modelos | Lista todos os modelos de sapato com busca por nome/código. |
 | Importar configuração | Disponível no Android, reconhece texto no aparelho e permite revisar numerações, dosagens, fluxo e pressão antes de gravar. Reaproveita o modelo quando ele já existe. A imagem não é enviada à nuvem. |
-| Atualizações | No Android, verifica o `latest.json` da última release do GitHub e baixa o APK novo quando o build é maior. |
+| Atualizações | No Android, verifica o `latest.json` da última release do GitHub, confere o SHA-256 do APK e só então abre o instalador. |
 | Dosagens | Visão por máquina e modelo, com as numerações recolhidas dentro de cada modelo. |
 | Materiais | Densidade, volume e peso dos materiais associados a cada modelo. |
 | Cadastros → Configuração geral | Lista de fichas por modelo (6607, 4929...), cada uma com os parâmetros que você quiser, sem vínculo com máquina. |
+| Usuários | Seção pública em **Mais**: equipe, status, último sincronismo, alterações do dia e atividade de cada membro. |
+| Administração de usuários | Só para admin: membros, papéis e revogação de aparelhos. |
 | Histórico | Todas as alterações registradas, com filtro. |
 
 ### Publicar atualizações do APK
 
-O app procura `latest.json` e o APK nos assets da **release mais recente** do GitHub em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para os celulares baixarem sem credenciais.
+O app procura `latest.json` e o APK nos assets da **release mais recente** do GitHub em `Brunin-13/DLunaInjetados`. O repositório precisa ser público para os celulares baixarem sem credenciais. O manifesto precisa trazer o `sha256` do APK: sem ele, ou se o arquivo baixado não bater, a atualização é recusada.
 
 Fluxo normal (automático):
 
 1. Altere `version` e o build em `pubspec.yaml` (o número depois do `+` **sempre aumenta**, ex.: `1.9.2+28`). O Flutter aceita só 3 números antes do `+`; a versão exibida no APK vem da tag, então **tags com 4 partes funcionam** (ex.: `v1.9.2.1`).
-2. Atualize as notas em `updates/latest.json` e em `lib/screens/patch_notes_screen.dart`.
+2. (Opcional) Crie `updates/release_notes.md` com as notas desta versão. O workflow copia o texto para o `latest.json`; sem o arquivo, o manifesto recebe uma nota neutra (as notas do release anterior não são reaproveitadas). As telas de novidades continuam em `lib/screens/patch_notes_screen.dart`.
 3. Commit e push na `main`.
 4. Crie e envie a tag:
    ```powershell
    git tag v1.9.2.1
    git push origin v1.9.2.1
    ```
-5. O workflow `.github/workflows/release.yml` roda os testes, gera o APK **arm64-v8a** assinado com a versão da tag (`--build-name`), cria o `latest.json` e publica os dois na release.
+5. O workflow `.github/workflows/release.yml` roda os testes, gera o APK **arm64-v8a** assinado com a versão da tag (`--build-name`), confere a assinatura com `apksigner`, calcula o SHA-256, grava tudo no `latest.json` e publica os dois na release.
 
 O app verifica a versão ao abrir, mostra um aviso na aba **Início** (com botão para esconder) e pelo menu **Verificar atualizações**. Se o build do manifesto for maior que o instalado, ele baixa `DLunaInjetados-arm64-v8a.apk`, retomando o download se a conexão cair, e abre o instalador do Android.
 
@@ -165,8 +175,9 @@ keyAlias=dluna
 storeFile=upload-keystore.jks
 ```
 
-Sem esse arquivo, o Gradle cai temporariamente na chave de debug para não
-travar o desenvolvimento. Para conferir a assinatura:
+Sem esse arquivo, o build de **release** falha de propósito — um APK assinado
+com a chave de debug não instala por cima do app real e não prova de onde veio.
+O build de debug continua funcionando sem keystore. Para conferir a assinatura:
 
 ```powershell
 & "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs `
@@ -261,6 +272,22 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
 - Execute `supabase/migrations/20261207_perfis_nomes.sql` para criar a tabela `perfis` (nome de exibição de cada conta), o gatilho que cria o perfil no cadastro e o preenchimento das contas existentes com o prefixo do e-mail.
 - Execute **obrigatoriamente** `supabase/migrations/20261208_fabrica_acesso.sql`. Ela cria o **código de acesso da fábrica**, a tabela de membros e troca as policies: só quem entrou com o código lê e grava. A partir dela o acesso **anônimo é revogado**.
 - Execute `supabase/migrations/20261214_trava_acesso_fabrica.sql` depois de qualquer alteração de acesso (ou de novo por segurança). Ela é idempotente e garante que o papel `anon` não tenha nenhum privilégio nem policy permissiva sobrando. A antiga `20261130_restore_anon_sync.sql` foi **removida do repositório** por reabrir o banco inteiro para quem tivesse a chave publicável.
+- Execute `supabase/migrations/20261215_quem_criou_pode_excluir.sql` para gravar o autor de cada registro e impedir que outra conta exclua o que não adicionou. Ela pode ser executada mais de uma vez. Registros que já existiam ficam sem dono e continuam editáveis; a exclusão deles fica com o administrador.
+- Execute `supabase/migrations/20261214_papeis_admin_operador.sql` para criar os papéis **admin** e **operador**. O membro mais antigo vira administrador se ainda não houver nenhum; a área de usuários só aparece para admins.
+- Execute `supabase/migrations/20261214_limite_tentativas_codigo.sql` para limitar o código da fábrica a **5 tentativas** por conta, com bloqueio de 15 minutos. O limite fica no servidor, não no aplicativo.
+- Execute `supabase/migrations/20261215_dispositivos.sql` para registrar os aparelhos e permitir a revogação pela Área Admin.
+- Execute `supabase/migrations/20261215_presenca_usuarios.sql` para habilitar a aba **Usuários**: status de presença, sinal a cada 60 segundos, autor no histórico e as funções `listar_usuarios`/`atividade_usuario`. A função devolve o status efetivo e esconde o valor real de quem escolheu **Invisível**; a policy só deixa cada membro alterar a própria linha e a coluna de status.
+- Execute `supabase/migrations/20261215_retencao_dados.sql` para expurgar exclusões confirmadas com mais de 30 dias (esta versão ainda usa 5 anos para o histórico). Se o projeto tiver `pg_cron`, o agendamento diário é criado automaticamente; caso contrário, rode `SELECT public.expurgar_dados_antigos();` periodicamente.
+- Execute `supabase/migrations/20261216_expurgo_seguro.sql` **depois** da anterior. Ela reduz a retenção do histórico para **24 meses**, faz o expurgo continuar mesmo quando uma tabela falha (com log em `expurgo_log`) e cria a função `limpar_exclusoes_confirmadas()` usada pelo botão **Limpar registros excluídos** — só o administrador pode chamar.
+- Execute `supabase/migrations/20261216_autoria_historico.sql` para preencher o autor dos registros antigos e parar de atribuir atividade pelo nome de exibição. Rode depois da `20261215_presenca_usuarios.sql`; se rodar aquela de novo, rode esta em seguida.
+- Execute `supabase/migrations/20261216_log_admin.sql` para registrar troca de papel, remoção de membro e revogação de aparelho em `log_admin`, visível apenas para administradores.
+- Execute `supabase/migrations/20261217_historico_append_only.sql` para deixar o histórico **somente leitura**: revoga `UPDATE`/`DELETE`, separa as policies de leitura e inserção e carimba autor e nome pelo servidor. Se rodar uma versão antiga da `20261214_trava_acesso_fabrica.sql`, rode esta de novo.
+- Execute `supabase/migrations/20261217_autoria_mural.sql` para carimbar o autor de `observacoes` e `matriz_qualidade` a partir de `perfis` e impedir que a edição troque o nome do autor.
+- Execute `supabase/migrations/20261217_mural_limites.sql` para limitar o texto do mural a 2.000 caracteres e fechar a lista de tags no banco (`NOT VALID`; confira os registros antigos antes de validar).
+- Execute `supabase/migrations/20261217_revogacao_aparelho.sql` para a revogação valer **na API**: o aparelho guarda a sessão do login, `tem_acesso()` nega a sessão revogada e a revogação encerra a sessão em `auth.sessions`. Sem ela, o bloqueio continua só na tela do aplicativo.
+- Execute `supabase/migrations/20261218_votos_comentarios.sql` para dar autor a votos e comentários. Cada voto/comentário passa a ter tabela própria (`observacao_votos`, `observacao_comentarios`), o autor é carimbado por `auth.uid()`, e o JSON em `observacoes` vira só cópia de leitura recalculada pelo banco (gatilho `congela_json_mural`). JSON adulterado enviado pelo cliente é descartado.
+
+Passo a passo de painel, backup, keystore e manifesto: [docs/operacao-seguranca.md](docs/operacao-seguranca.md).
 
 #### 3. Identificação dos operadores
 - No cadastro, o campo **Seu nome** define como a pessoa aparece nas anotações, votos e registros. O e-mail serve só para entrar.
@@ -274,6 +301,7 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
   UPDATE public.perfis SET nome = 'Bruno' WHERE id = '<id-do-usuario>';
   ```
 - O app busca o nome em `perfis` ao entrar e ao abrir; se a conta não tiver nome, mostra o aviso **Falta o seu nome** com a opção de criar na hora.
+- **Exclusão:** só quem adicionou o registro vê o diálogo de exclusão. Os demais membros podem editar normalmente. A checagem aparece na tela (`lib/utils/exclusao.dart`), é reforçada no banco local (`DbService.podeExcluir`) e no Supabase pelos gatilhos da migration `20261215_quem_criou_pode_excluir.sql`. Um registro criado em outro aparelho mantém o autor original ao sincronizar.
 - A chave publicável do Supabase não é um segredo — ela fica dentro do APK. Por isso a proteção de verdade fica no banco: sem ser **membro** da fábrica (migration `20261208_fabrica_acesso.sql`), a chave sozinha não lê nem grava nada.
 
 #### 4. Código da fábrica (acesso)
@@ -282,7 +310,7 @@ O app agora sincroniza com o Supabase, mantendo o SQLite local como cache para f
   ```sql
   SELECT codigo FROM public.acesso_fabrica;
   ```
-- Para trocar por um código seu, use **algo longo e aleatório** (o código gerado pela migration tem 12 caracteres de um alfabeto de 32, o que é forte). **Evite** nomes da empresa, datas, placas ou senhas curtas: o RPC não tem limite de tentativas, então um código adivinhável equivale a acesso total.
+- Para trocar por um código seu, use **algo longo e aleatório** (o código gerado pela migration tem 12 caracteres de um alfabeto de 32, o que é forte). **Evite** nomes da empresa, datas, placas ou senhas curtas. A partir da migration `20261214_limite_tentativas_codigo.sql`, o servidor bloqueia a conta por 15 minutos depois de 5 tentativas erradas — mesmo que alguém chame a API direto.
   ```sql
   UPDATE public.acesso_fabrica
      SET codigo = '<gere-um-codigo-aleatorio-longo>'
@@ -328,6 +356,21 @@ flutter build apk --debug
 ```
 supabase/schema.sql          # SQL para criar tabelas no Supabase
 supabase/migrations/20261208_fabrica_acesso.sql  # código da fábrica + RLS por membro
+supabase/migrations/20261215_quem_criou_pode_excluir.sql  # autor do registro + trava de exclusão
+supabase/migrations/20261215_presenca_usuarios.sql  # status da equipe, sinal e atividade
+lib/utils/exclusao.dart          # Aviso "só quem adicionou pode excluir"
+lib/utils/status_presenca.dart   # Regra de status efetivo (10 min, invisível, offline)
+lib/utils/presenca_visual.dart   # Cores e textos da equipe
+lib/models/presenca.dart         # Membro, lista e atividade
+lib/services/presenca_service.dart  # Sinal a cada 60 s, lista e atividade com cache
+lib/screens/usuarios_presenca_screen.dart  # Aba pública Usuários
+lib/screens/usuario_atividade_screen.dart  # Atividade de um membro
+lib/screens/escolher_status_sheet.dart     # Folha do próprio status
+lib/screens/usuarios_screen.dart            # Administração de membros e aparelhos
+lib/utils/log_seguro.dart        # Redação de dados sensíveis nos logs
+lib/services/retencao_service.dart  # Prazos e limpeza do banco local
+lib/services/cache_local_service.dart  # Temporários e imagens
+lib/services/diagnostico_armazenamento.dart  # Medição do espaço usado
 lib/services/acesso_fabrica.dart  # Entrar na fábrica e checar membro
 lib/screens/entrar_fabrica_screen.dart     # Tela do código da fábrica
 lib/config/supabase_config.dart   # URL e chave publicável do Supabase (versionado)

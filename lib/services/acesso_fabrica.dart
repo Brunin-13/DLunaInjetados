@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'db_service.dart';
+import 'papeis_service.dart';
 
 /// Erro de acesso com mensagem já pronta para o usuário.
 class AcessoFabricaException implements Exception {
@@ -23,6 +24,8 @@ class AcessoFabrica {
     final cliente = Supabase.instance.client;
     final usuario = cliente.auth.currentUser;
     if (usuario == null) return false;
+
+    await registrarContaAtual();
 
     try {
       final linha = await cliente
@@ -82,10 +85,44 @@ class AcessoFabrica {
       );
     }
     await _guardarCache(true);
+    await registrarContaAtual();
     // Conta nova (ou que já sincronizou sem acesso) pode ter um `ultimo_sync`
     // adiantado: zera para baixar todo o banco da fábrica agora.
     await DbService.instance.salvarConfiguracao('ultimo_sync', '0');
     await DbService.instance.salvarConfiguracao('carga_completa_feita', '0');
+  }
+
+  /// Grava no banco local quem está logado e qual é o papel da conta.
+  ///
+  /// O id alimenta o gatilho que carimba `criado_por` em cada registro novo,
+  /// inclusive offline. O papel vem de `membros.papel` quando essa migration já
+  /// rodou; sem ela, a conta entra como operador — o que só a impede de limpar
+  /// registros antigos que não têm dono.
+  static Future<void> registrarContaAtual() async {
+    final cliente = Supabase.instance.client;
+    final usuario = cliente.auth.currentUser;
+    if (usuario == null) return;
+
+    await DbService.instance.definirUsuarioAtual(usuario.id);
+
+    // Papel já confirmado para esta conta: vale mesmo sem internet. Antes, um
+    // administrador que abrisse o app offline caía para operador e perdia a
+    // Área Admin até a próxima sincronização.
+    var papel = await PapeisService.papelGuardado(usuario.id) ?? 'operador';
+    try {
+      final linha = await cliente
+          .from('membros')
+          .select('papel')
+          .eq('user_id', usuario.id)
+          .maybeSingle();
+      // Conta sem vínculo com a fábrica não é administradora.
+      papel = linha != null && linha['papel'] == 'admin'
+          ? 'admin'
+          : 'operador';
+    } catch (_) {
+      // Coluna `papel` ainda não existe (ou sem internet): mantém o conhecido.
+    }
+    await PapeisService.salvarPapel(papel, usuario.id);
   }
 
   static Future<bool> _conferirMembro() async {

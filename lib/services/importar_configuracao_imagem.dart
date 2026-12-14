@@ -26,9 +26,9 @@ class LeituraConfiguracaoImagem {
 }
 
 // Lado maior usado no pré-processamento. O ML Kit perde números pequenos em
-// fotos de celular; ampliar para perto de 2600 px melhora bastante a leitura
-// de texto manuscrito e de tabelas.
-const _ladoAlvo = 2600;
+// fotos de celular, mas ampliar demais gasta memória e tempo. 1600 px com JPEG
+// em 85% mantém a leitura boa e reduz o temporário criado a cada tentativa.
+const _ladoAlvo = 1600;
 const _fatorMaximoAmpliacao = 3.0;
 
 // Pontuação a partir da qual a leitura é considerada boa o bastante para não
@@ -163,7 +163,7 @@ Map<int, Uint8List> _gerarOrientacoes(Uint8List bytes) {
     for (final angulo in _angulosOrientacao)
       angulo: img.encodeJpg(
         _rotacionar(realce, angulo.toDouble()),
-        quality: 92,
+        quality: 85,
       ),
   };
 }
@@ -203,10 +203,10 @@ Map<String, Uint8List> _gerarVariantes(_EntradaVariantes entrada) {
       : img.copyRotate(base, angle: 5, interpolation: img.Interpolation.cubic);
 
   return {
-    'adaptativo': img.encodeJpg(adaptativo, quality: 92),
-    'global': img.encodeJpg(global, quality: 92),
-    if (menos5 != null) 'menos5': img.encodeJpg(menos5, quality: 92),
-    if (mais5 != null) 'mais5': img.encodeJpg(mais5, quality: 92),
+    'adaptativo': img.encodeJpg(adaptativo, quality: 85),
+    'global': img.encodeJpg(global, quality: 85),
+    if (menos5 != null) 'menos5': img.encodeJpg(menos5, quality: 85),
+    if (mais5 != null) 'mais5': img.encodeJpg(mais5, quality: 85),
   };
 }
 

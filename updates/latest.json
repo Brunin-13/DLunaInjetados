@@ -1,6 +1,7 @@
 {
   "version": "1.9.2.8",
   "build_number": 35,
+  "sha256": "b4b960e1147ac9b73b522c43602998f9bd5fa719e9634588b8510a074eb141c9",
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },

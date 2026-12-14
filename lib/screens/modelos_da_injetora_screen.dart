@@ -5,6 +5,7 @@ import '../models/injetora.dart';
 import '../models/modelo_sapato.dart';
 import '../models/calcado.dart';
 import '../models/parametro.dart';
+import '../utils/exclusao.dart';
 import '../widgets/esqueleto.dart';
 import 'calcados_do_modelo_screen.dart';
 import 'selecao_modelo_screen.dart';
@@ -148,6 +149,15 @@ class _ModelosDaInjetoraScreenState extends State<ModelosDaInjetoraScreen> {
   }
 
   Future<void> _desvincularModelo(ModeloSapato modelo) async {
+    if (!await podeExcluirPorChaveOuAvisar(
+      context,
+      tabela: 'injetora_modelos',
+      where: 'injetora_id = ? AND modelo_id = ?',
+      argumentos: [widget.injetora.id!, modelo.id!],
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

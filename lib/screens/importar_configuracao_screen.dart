@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -83,6 +85,7 @@ class _ImportarConfiguracaoScreenState
   }
 
   Future<void> _selecionarImagem(ImageSource origem) async {
+    String? caminhoFoto;
     try {
       final imagem = await _imagePicker.pickImage(
         source: origem,
@@ -90,6 +93,7 @@ class _ImportarConfiguracaoScreenState
         maxWidth: 2400,
       );
       if (imagem == null) return;
+      caminhoFoto = imagem.path;
 
       final bytes = await imagem.readAsBytes();
       if (!mounted) return;
@@ -128,6 +132,24 @@ class _ImportarConfiguracaoScreenState
       if (!mounted) return;
       setState(() => _reconhecendo = false);
       _mostrarMensagem('Não foi possível ler a imagem: $erro');
+    } finally {
+      await _apagarFoto(caminhoFoto);
+    }
+  }
+
+  /// Apaga a foto do caderno assim que a leitura termina.
+  ///
+  /// O plugin grava a imagem escolhida em uma pasta temporária, e o sistema só
+  /// a limpa quando quiser. Como a foto pode mostrar produção e anotações da
+  /// fábrica, ela não fica esperando essa hora: os bytes exibidos na tela já
+  /// estão na memória.
+  Future<void> _apagarFoto(String? caminho) async {
+    if (caminho == null) return;
+    try {
+      final arquivo = File(caminho);
+      if (await arquivo.exists()) await arquivo.delete();
+    } catch (_) {
+      // Se não der para apagar agora, a limpeza do cache cobre depois.
     }
   }
 

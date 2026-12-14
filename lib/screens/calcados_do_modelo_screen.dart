@@ -7,9 +7,11 @@ import '../models/calcado.dart';
 import '../models/matriz.dart';
 import '../models/parametro.dart';
 import '../config/unidades.dart';
+import '../utils/exclusao.dart';
 import '../services/sync_service.dart';
 import '../widgets/numeracao_badge.dart';
 import '../widgets/esqueleto.dart';
+import 'copiar_parametros_sheet.dart';
 import 'editar_parametro_screen.dart';
 import 'cadastro_calcado_screen.dart';
 import 'cadastro_matriz_screen.dart';
@@ -151,6 +153,35 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
     }
   }
 
+  /// Copia dosagem, fluxo, pressão e tempo de ciclo desta numeração para
+  /// outras — na mesma máquina ou em outra máquina do mesmo modelo.
+  Future<void> _copiarConfiguracao(Calcado calcado) async {
+    final injetora = widget.injetora;
+    if (injetora == null || calcado.id == null) return;
+
+    final total = await mostrarCopiarParametros(
+      context: context,
+      modelo: _modelo,
+      calcados: _calcados,
+      injetoraAtual: injetora,
+      calcadoInicialId: calcado.id,
+    );
+    if (!mounted || total == null) return;
+
+    await _carregar();
+    _sincronizarEmBackground();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          total == 1
+              ? 'Configuração copiada para 1 numeração.'
+              : 'Configuração copiada para $total numerações.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _editarPeso(Calcado calcado) async {
     final salvo = await Navigator.push<bool>(
       context,
@@ -168,6 +199,14 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
   }
 
   Future<void> _excluirCalcado(Calcado calcado) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'calcados',
+      id: calcado.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -249,6 +288,14 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
   }
 
   Future<void> _excluirMatriz(Matriz matriz) async {
+    if (!await podeExcluirOuAvisar(
+      context,
+      tabela: 'matrizes',
+      id: matriz.id!,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -563,6 +610,12 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Copiar configuração',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.copy_all_outlined),
+                      onPressed: () => _copiarConfiguracao(calcado),
+                    ),
                     IconButton(
                       tooltip: 'Editar parâmetros',
                       icon: const Icon(Icons.edit_outlined),
