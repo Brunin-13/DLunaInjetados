@@ -1,9 +1,9 @@
 {
-  "version": "1.10.2",
-  "build_number": 38,
+  "version": "1.10.3",
+  "build_number": 39,
   "sha256": "",
   "apk_paths": {
     "arm64-v8a": "DLunaInjetados-arm64-v8a.apk"
   },
-  "release_notes": "Corrige sincronização do histórico (erro de registro duplicado ao reenviar), melhora usabilidade (botões maiores, tags recentes primeiro no mural e destaque de itens pendentes em Dosagem/Fluxo/Pressão) e remove a importação de configuração por foto/caderno."
+  "release_notes": "Republica a correção da sincronização do histórico (erro duplicate key historico_pkey ao reenviar registro já salvo na nuvem). Inclui também os ajustes de usabilidade (botões maiores, tags recentes primeiro no mural, destaque de pendentes em Dosagem/Fluxo/Pressão) e a remoção da importação por foto/caderno."
 }

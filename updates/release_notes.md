@@ -1,1 +1,1 @@
-Corrige sincronização do histórico (erro de registro duplicado ao reenviar), melhora usabilidade (botões maiores, tags recentes primeiro no mural e destaque de itens pendentes em Dosagem/Fluxo/Pressão) e remove a importação de configuração por foto/caderno.
+Republica a correção da sincronização do histórico (erro duplicate key historico_pkey ao reenviar registro já salvo na nuvem). Inclui também os ajustes de usabilidade (botões maiores, tags recentes primeiro no mural, destaque de pendentes em Dosagem/Fluxo/Pressão) e a remoção da importação por foto/caderno.

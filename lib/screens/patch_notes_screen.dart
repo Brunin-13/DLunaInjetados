@@ -12,6 +12,24 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.10.3',
+      build: 39,
+      data: '21/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Republica a correção da sincronização do histórico: reenvio de registro já salvo no Supabase (duplicate key historico_pkey) não falha mais a sincronização.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Botões de editar/excluir com área de toque maior (48x48) e mais espaço; botão Colar com alvo 48x48.',
+          'Tags do mural: 5 mais recentes primeiro e seção "Outras".',
+          'Dosagem, Fluxo e Pressão: item sem valor preenchido destacado em laranja com ícone de alerta.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.removido, [
+          'Importação de configuração por foto/caderno ("Ler caderno ou imagem") e sistema OCR relacionado.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.10.2',
       build: 38,
       data: '21/12/2026',

@@ -953,6 +953,8 @@ class SyncService {
       } else if (erro.code == '23505') {
         // O registro já existe na nuvem (reenvio após timeout/falha local).
         // Histórico é append-only, então o duplicado pode ser ignorado.
+      } else if (_ehDuplicataHistorico(erro)) {
+        // Defesa extra: alguns clientes/versões reportam o conflito de outra forma.
       } else {
         rethrow;
       }
@@ -965,6 +967,13 @@ class SyncService {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  bool _ehDuplicataHistorico(PostgrestException erro) {
+    final texto = '${erro.code ?? ''} ${erro.message} ${erro.details ?? ''}'
+        .toLowerCase();
+    return texto.contains('23505') ||
+        (texto.contains('duplicate key') && texto.contains('historico'));
   }
 
   // ============================================================================
