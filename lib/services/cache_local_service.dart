@@ -23,9 +23,9 @@ class ArquivoCache {
 /// Mede e limpa os arquivos temporários criados pelo próprio aplicativo.
 ///
 /// O sistema pode apagar a pasta temporária sozinho, mas isso não é garantido
-/// no Android. Fotos de leitura de caderno e APKs de atualização ficam ali e,
-/// sem manutenção, ocupam centenas de megabytes. Só entram na limpeza arquivos
-/// com prefixos conhecidos do app; nada de outras pastas ou plugins.
+/// no Android. APKs de atualização e outros temporários do app podem ficar ali
+/// e, sem manutenção, ocupar espaço. Só entram na limpeza arquivos com prefixos
+/// conhecidos do app; nada de outras pastas ou plugins.
 class CacheLocalService {
   CacheLocalService._();
 
@@ -37,8 +37,6 @@ class CacheLocalService {
   static const List<String> _prefixos = [
     'configuracao_',
     'producao-calcados-',
-    'image_picker_',
-    'flutter_image_picker_',
   ];
 
   static bool _conhecido(String nome) {

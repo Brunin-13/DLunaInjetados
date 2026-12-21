@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../services/db_service.dart';
 import '../services/recarga_por_aba.dart';
@@ -12,7 +11,6 @@ import '../widgets/estado_vazio.dart';
 import '../widgets/mensagem_confirmacao.dart';
 import 'calcados_do_modelo_screen.dart';
 import 'cadastro_modelo_screen.dart';
-import 'importar_configuracao_screen.dart';
 
 class ModelosScreen extends StatefulWidget {
   const ModelosScreen({super.key});
@@ -29,8 +27,6 @@ class _ModelosScreenState extends State<ModelosScreen>
   String? _msgSucesso;
   Timer? _debounceBusca;
   int _consultaAtual = 0;
-  bool get _suportaImportacaoPorImagem =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   int get indiceAba => 3;
@@ -167,28 +163,6 @@ class _ModelosScreenState extends State<ModelosScreen>
             ),
           ),
         ),
-        if (_suportaImportacaoPorImagem)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  final importado = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const ImportarConfiguracaoScreen(),
-                    ),
-                  );
-                  if (importado == true && mounted) {
-                    await _carregar();
-                  }
-                },
-                icon: const Icon(Icons.document_scanner),
-                label: const Text('Ler caderno ou imagem'),
-              ),
-            ),
-          ),
         Expanded(
           child: _carregando
               ? const EsqueletoLista()
@@ -282,10 +256,14 @@ class _ModelosScreenState extends State<ModelosScreen>
                               Text('Cor: ${mod.cor}'),
                           ],
                         ),
-                        trailing: IconButton(
-                          tooltip: 'Excluir ${mod.nome}',
-                          icon: Icon(Icons.delete_rounded, color: cores.error),
-                          onPressed: () => _excluirModelo(mod),
+                        trailing: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton(
+                            tooltip: 'Excluir ${mod.nome}',
+                            icon: Icon(Icons.delete_rounded, color: cores.error),
+                            onPressed: () => _excluirModelo(mod),
+                          ),
                         ),
                         onTap: () => Navigator.push(
                           context,

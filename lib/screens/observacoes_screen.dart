@@ -61,6 +61,16 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
     _debounceBusca = Timer(const Duration(milliseconds: 300), _carregar);
   }
 
+  List<String> _tagsRecentes() {
+    final vistas = <String>{};
+    final recentes = <String>[];
+    // _observacoes já vem ordenada por criado_em DESC (mais recentes primeiro).
+    for (final obs in _observacoes) {
+      if (vistas.add(obs.tag)) recentes.add(obs.tag);
+    }
+    return recentes;
+  }
+
   Future<void> _carregar() async {
     final consulta = ++_consultaAtual;
     try {
@@ -94,11 +104,15 @@ class ObservacoesScreenState extends State<ObservacoesScreen>
   }
 
   Future<void> _abrirFormulario({Observacao? observacao}) async {
+    final recentes = _tagsRecentes();
     final dados = await showModalBottomSheet<_DadosObservacao>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => _FormularioObservacao(observacao: observacao),
+      builder: (context) => _FormularioObservacao(
+        observacao: observacao,
+        tagsRecentes: recentes,
+      ),
     );
     if (dados == null || !mounted) return;
 
@@ -792,8 +806,9 @@ class _DadosObservacao {
 
 class _FormularioObservacao extends StatefulWidget {
   final Observacao? observacao;
+  final List<String> tagsRecentes;
 
-  const _FormularioObservacao({this.observacao});
+  const _FormularioObservacao({this.observacao, this.tagsRecentes = const []});
 
   @override
   State<_FormularioObservacao> createState() => _FormularioObservacaoState();
@@ -950,6 +965,7 @@ class _FormularioObservacaoState extends State<_FormularioObservacao> {
               // Filtro de tags - dropdown ao invés de chips horizontais
               SeletorTagObservacao(
                 valor: _tag,
+                tagsRecentes: widget.tagsRecentes,
                 onChanged: (novo) => setState(() => _tag = novo),
               ),
               const SizedBox(height: 16),

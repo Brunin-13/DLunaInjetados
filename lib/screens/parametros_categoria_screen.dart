@@ -377,12 +377,13 @@ class _ParametrosCategoriaScreenState extends State<ParametrosCategoriaScreen> {
       decoration: BoxDecoration(
         color: cor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
+        border: temValor ? null : Border.all(color: cor.withValues(alpha: 0.55)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            temValor ? _iconeCategoria() : Icons.hourglass_empty_rounded,
+            temValor ? _iconeCategoria() : Icons.warning_amber_rounded,
             size: 13,
             color: cor,
           ),

@@ -308,8 +308,8 @@ class _ArmazenamentoScreenState extends State<ArmazenamentoScreen> {
   Widget _cartaoTemporarios(DiagnosticoArmazenamento dados) {
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.photo_camera_back_rounded),
-        title: const Text('Fotos e arquivos temporários'),
+        leading: const Icon(Icons.folder_delete_outlined),
+        title: const Text('Arquivos temporários'),
         subtitle: Text(
           '${dados.cacheArquivos} arquivo(s) · ${formatarBytes(dados.cacheBytes)}\n'
           'Os temporários com mais de 24 h são limpos ao abrir o app.',

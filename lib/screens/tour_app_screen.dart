@@ -103,7 +103,7 @@ class TourAppScreen extends StatefulWidget {
     ),
     _EtapaTour(
       secao: 'Cadastros',
-      titulo: 'Modelos, numerações e importação',
+      titulo: 'Modelos e numerações',
       descricao:
           'O modelo de calçado organiza as numerações, os materiais e as fichas '
           'técnicas. Cada numeração pode ter peso e parâmetros próprios.',
@@ -111,14 +111,11 @@ class TourAppScreen extends StatefulWidget {
       topicos: [
         'Cadastre nome, código interno, cor, pares por hora e observações.',
         'Dentro do modelo, cadastre as numerações e o peso de cada calçado.',
-        'Use "Ler caderno ou imagem" para importar uma configuração por foto; '
-            'revise o texto e complete as numerações que faltarem.',
         'Vincule o modelo às máquinas que o produzem.',
       ],
       caminho: 'Modelos → + Adicionar modelo',
       dica:
-          'Na importação por foto, o app avisa quando a sequência de numerações '
-          'tem buracos antes de salvar.',
+          'Mantenha o código interno igual ao da ficha para facilitar a busca.',
     ),
     _EtapaTour(
       secao: 'Produção',

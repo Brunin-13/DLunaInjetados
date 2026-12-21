@@ -1,7 +1,7 @@
-name: producao_calcados
-description: App de controle de produção para fábrica de calçados com injetoras.
+﻿name: producao_calcados
+description: App de controle de produÃ§Ã£o para fÃ¡brica de calÃ§ados com injetoras.
 publish_to: 'none'
-version: 1.10.1+37
+version: 1.10.2+38
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
@@ -22,8 +22,6 @@ dependencies:
   cupertino_icons: ^1.0.6
   package_info_plus: ^10.2.2
   connectivity_plus: ^6.1.4
-  image_picker: ^1.2.4
-  google_mlkit_text_recognition: ^1.0.3
   open_filex: ^5.0.0
   device_info_plus: ^13.3.0
   image: ^4.13.1
@@ -35,7 +33,7 @@ dev_dependencies:
   flutter_lints: ^3.0.0
 
 dependency_overrides:
-  # Cópia local do plugin com o include <atlstr.h> removido. O plugin não usa
+  # CÃ³pia local do plugin com o include <atlstr.h> removido. O plugin nÃ£o usa
   # ATL, mas exigia o componente "C++ ATL" do Visual Studio para compilar.
   flutter_secure_storage_windows:
     path: third_party/flutter_secure_storage_windows

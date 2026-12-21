@@ -402,11 +402,16 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
       decoration: BoxDecoration(
         color: corBase.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
+        border: pendente ? Border.all(color: corBase.withValues(alpha: 0.55)) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icone, size: 14, color: corBase),
+          Icon(
+            pendente ? Icons.warning_amber_rounded : icone,
+            size: 14,
+            color: corBase,
+          ),
           const SizedBox(width: 6),
           Text(
             texto,
@@ -490,18 +495,27 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                   ],
                 ),
               ),
-              Column(
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: 'Editar peso do calçado',
-                    icon: const Icon(Icons.scale_outlined),
-                    onPressed: () => _editarPeso(calcado),
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton(
+                      tooltip: 'Editar peso do calçado',
+                      icon: const Icon(Icons.scale_outlined),
+                      onPressed: () => _editarPeso(calcado),
+                    ),
                   ),
-                  IconButton(
-                    tooltip: 'Excluir numeração',
-                    icon: Icon(Icons.delete_outline, color: cores.error),
-                    onPressed: () => _excluirCalcado(calcado),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton(
+                      tooltip: 'Excluir numeração',
+                      icon: Icon(Icons.delete_outline, color: cores.error),
+                      onPressed: () => _excluirCalcado(calcado),
+                    ),
                   ),
                 ],
               ),
@@ -610,21 +624,39 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Copiar configuração',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.copy_all_outlined),
-                      onPressed: () => _copiarConfiguracao(calcado),
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: IconButton(
+                        tooltip: 'Copiar configuração',
+                        icon: const Icon(Icons.copy_all_outlined),
+                        onPressed: () => _copiarConfiguracao(calcado),
+                      ),
                     ),
-                    IconButton(
-                      tooltip: 'Editar parâmetros',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _editarParametro(calcado),
-                    ),
-                    IconButton(
-                      tooltip: 'Excluir numeração',
-                      icon: Icon(Icons.delete_outline, color: cores.error),
-                      onPressed: () => _excluirCalcado(calcado),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton(
+                            tooltip: 'Editar parâmetros',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => _editarParametro(calcado),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton(
+                            tooltip: 'Excluir numeração',
+                            icon: Icon(Icons.delete_outline, color: cores.error),
+                            onPressed: () => _excluirCalcado(calcado),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -673,18 +705,27 @@ class _CalcadosDoModeloScreenState extends State<CalcadosDoModeloScreen>
                 ],
               ),
             ),
-            Column(
+            Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Editar matriz',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _editarMatriz(matriz),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    tooltip: 'Editar matriz',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => _editarMatriz(matriz),
+                  ),
                 ),
-                IconButton(
-                  tooltip: 'Excluir matriz',
-                  icon: Icon(Icons.delete_outline, color: cores.error),
-                  onPressed: () => _excluirMatriz(matriz),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    tooltip: 'Excluir matriz',
+                    icon: Icon(Icons.delete_outline, color: cores.error),
+                    onPressed: () => _excluirMatriz(matriz),
+                  ),
                 ),
               ],
             ),

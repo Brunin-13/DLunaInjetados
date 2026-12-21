@@ -47,17 +47,26 @@ class SeletorTagObservacao extends StatelessWidget {
   final String valor;
   final ValueChanged<String> onChanged;
 
+  /// Tags ordenadas por uso recente (mais recentes primeiro). As que não
+  /// estiverem aqui aparecem na seção "Outras".
+  final List<String> tagsRecentes;
+
   const SeletorTagObservacao({
     super.key,
     required this.valor,
     required this.onChanged,
+    this.tagsRecentes = const [],
   });
 
   Future<void> _abrirLista(BuildContext context) async {
     final escolhida = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (_) => _ListaTags(valorAtual: valor),
+      isScrollControlled: true,
+      builder: (_) => _ListaTags(
+        valorAtual: valor,
+        tagsRecentes: tagsRecentes,
+      ),
     );
     if (escolhida != null) onChanged(escolhida);
   }
@@ -110,63 +119,95 @@ class SeletorTagObservacao extends StatelessWidget {
 
 class _ListaTags extends StatelessWidget {
   final String valorAtual;
+  final List<String> tagsRecentes;
 
-  const _ListaTags({required this.valorAtual});
+  const _ListaTags({required this.valorAtual, required this.tagsRecentes});
 
   @override
   Widget build(BuildContext context) {
     final cores = Theme.of(context).colorScheme;
+
+    // 5 tags mais usadas recentemente primeiro; o restante em "Outras".
+    final recentes = <String>[];
+    for (final tag in tagsRecentes) {
+      if (Observacao.tags.contains(tag) && !recentes.contains(tag)) {
+        recentes.add(tag);
+      }
+      if (recentes.length >= 5) break;
+    }
+    // Completa com tags padrão caso ainda haja menos de 5 recentes.
+    for (final tag in Observacao.tags) {
+      if (recentes.length >= 5) break;
+      if (!recentes.contains(tag)) recentes.add(tag);
+    }
+    final outras = Observacao.tags.where((t) => !recentes.contains(t)).toList();
+
+    Widget itemTag(String tag) {
+      final selecionada = tag == valorAtual;
+      return ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        selected: selecionada,
+        selectedTileColor: cores.primaryContainer.withValues(alpha: 0.5),
+        leading: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: corTagObservacao(context, tag).withValues(alpha: 0.14),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            iconeTagObservacao(tag),
+            color: corTagObservacao(context, tag),
+            size: 18,
+          ),
+        ),
+        title: Text(tag, style: const TextStyle(fontWeight: FontWeight.w600)),
+        trailing:
+            selecionada ? Icon(Icons.check_rounded, color: cores.primary) : null,
+        onTap: () => Navigator.pop(context, tag),
+      );
+    }
+
+    Widget titulo(String texto) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+        child: Text(
+          texto,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: cores.onSurfaceVariant,
+              ),
+        ),
+      );
+    }
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
-              child: Text(
-                'Escolha a tag',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                child: Text(
+                  'Escolha a tag',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
               ),
-            ),
-            for (final tag in Observacao.tags)
-              ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                selected: tag == valorAtual,
-                selectedTileColor: cores.primaryContainer.withValues(
-                  alpha: 0.5,
-                ),
-                leading: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: corTagObservacao(
-                      context,
-                      tag,
-                    ).withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    iconeTagObservacao(tag),
-                    color: corTagObservacao(context, tag),
-                    size: 18,
-                  ),
-                ),
-                title: Text(
-                  tag,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                trailing: tag == valorAtual
-                    ? Icon(Icons.check_rounded, color: cores.primary)
-                    : null,
-                onTap: () => Navigator.pop(context, tag),
-              ),
-          ],
+              titulo('Recentes'),
+              for (final tag in recentes) itemTag(tag),
+              if (outras.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                titulo('Outras'),
+                for (final tag in outras) itemTag(tag),
+              ],
+            ],
+          ),
         ),
       ),
     );

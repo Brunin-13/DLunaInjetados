@@ -215,15 +215,18 @@ class _ConfiguracaoGeralScreenState extends State<ConfiguracaoGeralScreen>
               ),
               if (_fichaCopiada != null) ...[
                 const SizedBox(width: 8),
-                SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: IconButton.filledTonal(
-                    tooltip: identificacaoCopiada == null
-                        ? 'Colar ficha copiada'
-                        : 'Colar ficha $identificacaoCopiada',
+                Tooltip(
+                  message: identificacaoCopiada == null
+                      ? 'Colar ficha copiada'
+                      : 'Colar ficha $identificacaoCopiada',
+                  child: FilledButton.tonalIcon(
                     onPressed: _colar,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
                     icon: const Icon(Icons.content_paste_rounded),
+                    label: const Text('Colar'),
                   ),
                 ),
               ],

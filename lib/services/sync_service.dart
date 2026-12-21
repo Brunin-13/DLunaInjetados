@@ -936,19 +936,23 @@ class SyncService {
       dadosParaNuvem.remove('usuario_id');
     }
 
-    try {
+    Future<void> inserir() async {
       await Supabase.instance.client
           .from('historico')
           .insert([dadosParaNuvem])
           .timeout(_supabaseTimeout);
+    }
+
+    try {
+      await inserir();
     } on PostgrestException catch (erro) {
       if (erro.code == '42703' || erro.code == 'PGRST204') {
         // O Supabase ainda não tem `usuario_id`: envia sem o autor.
         dadosParaNuvem.remove('usuario_id');
-        await Supabase.instance.client
-            .from('historico')
-            .insert([dadosParaNuvem])
-            .timeout(_supabaseTimeout);
+        await inserir();
+      } else if (erro.code == '23505') {
+        // O registro já existe na nuvem (reenvio após timeout/falha local).
+        // Histórico é append-only, então o duplicado pode ser ignorado.
       } else {
         rethrow;
       }

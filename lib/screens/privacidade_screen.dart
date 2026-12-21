@@ -89,9 +89,7 @@ class PrivacidadeScreen extends StatelessWidget {
             'o identificador do aparelho que acessou a fábrica e o sinal de '
             'presença (status escolhido, último uso e última sincronização).\n\n'
             'Não são coletados localização, contatos, fotos da galeria, '
-            'microfone, dados bancários nem publicidade. A foto usada para '
-            'importar uma ficha é processada no próprio aparelho e apagada '
-            'depois da leitura.',
+            'microfone, dados bancários nem publicidade.',
             icone: Icons.inventory_2_outlined,
           ),
           secao(
