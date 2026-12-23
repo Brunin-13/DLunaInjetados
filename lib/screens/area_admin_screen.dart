@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/keepalive_admin_service.dart';
 import '../services/papeis_service.dart';
 import 'armazenamento_screen.dart';
 import 'backup_screen.dart';
@@ -23,6 +25,10 @@ class AreaAdminScreen extends StatefulWidget {
 class _AreaAdminScreenState extends State<AreaAdminScreen> {
   bool _carregando = true;
   bool _admin = false;
+  bool _keepaliveCarregando = false;
+  bool _keepalivePingando = false;
+  KeepaliveStatus? _keepalive;
+  String? _keepaliveErro;
 
   static const String _sqlAdmin = '''
 UPDATE public.membros
@@ -52,6 +58,75 @@ SELECT m.user_id, p.nome, m.papel
       _admin = papel == PapeisService.admin;
       _carregando = false;
     });
+    if (_admin) {
+      await _carregarKeepalive();
+    }
+  }
+
+  Future<void> _carregarKeepalive() async {
+    if (mounted) {
+      setState(() {
+        _keepaliveCarregando = true;
+        _keepaliveErro = null;
+      });
+    }
+    try {
+      final status = await KeepaliveAdminService.instance.status();
+      if (!mounted) return;
+      setState(() {
+        _keepalive = status;
+        _keepaliveCarregando = false;
+      });
+    } on PostgrestException catch (erro) {
+      if (!mounted) return;
+      final texto = erro.message.toLowerCase();
+      final ausente =
+          erro.code == 'PGRST202' ||
+          erro.code == '42883' ||
+          erro.code == '42P01' ||
+          texto.contains('could not find the function') ||
+          texto.contains('does not exist');
+      setState(() {
+        _keepaliveCarregando = false;
+        _keepaliveErro = ausente
+            ? 'Migration do keepalive ainda n?o aplicada no Supabase.'
+            : erro.message;
+      });
+    } catch (erro) {
+      if (!mounted) return;
+      setState(() {
+        _keepaliveCarregando = false;
+        _keepaliveErro = '$erro';
+      });
+    }
+  }
+
+  Future<void> _pingKeepalive() async {
+    if (_keepalivePingando) return;
+    setState(() => _keepalivePingando = true);
+    try {
+      final status = await KeepaliveAdminService.instance.registrarPing();
+      if (!mounted) return;
+      setState(() {
+        _keepalive = status;
+        _keepaliveErro = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Keepalive enviado ao banco.')),
+      );
+    } on PostgrestException catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha ao enviar keepalive: ${erro.message}')),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Falha ao enviar keepalive: $erro')),
+      );
+    } finally {
+      if (mounted) setState(() => _keepalivePingando = false);
+    }
   }
 
   Future<void> _copiar(String texto, String aviso) async {
@@ -146,6 +221,8 @@ SELECT m.user_id, p.nome, m.papel
         ),
         const SizedBox(height: 12),
         if (_admin) ...[
+          _cardKeepalive(cores),
+          const SizedBox(height: 10),
           Card(
             child: ListTile(
               leading: const Icon(Icons.manage_accounts_rounded),
@@ -260,6 +337,135 @@ SELECT m.user_id, p.nome, m.papel
           ),
         ],
       ],
+    );
+  }
+
+  Widget _cardKeepalive(ColorScheme cores) {
+    final status = _keepalive;
+    final corStatus = switch (status?.nivel) {
+      'ok' => Colors.green,
+      'atencao' => Colors.orange,
+      'critico' => Colors.red,
+      _ => cores.outline,
+    };
+    final diasRestantes = status?.diasRestantes;
+    final resumo = status == null
+        ? 'Sem dados carregados.'
+        : status.ultimoPing == null
+        ? 'Nenhum ping manual registrado ainda.'
+        : '?ltimo ping: ${KeepaliveAdminService.instance.formatarData(status.ultimoPing)}';
+    final detalhe = status == null
+        ? 'Toque em atualizar para ver o status do banco.'
+        : status.ultimoPing == null
+        ? 'O keepalive autom?tico do GitHub continua ativo. Use o bot?o para registrar atividade manual.'
+        : 'Faltam cerca de ${diasRestantes ?? '?'} dia(s) para a janela de 7 dias de inatividade. Total de pings manuais: ${status.total}.';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.cloud_done_rounded, color: corStatus),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Status do banco (keepalive)',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Atualizar status',
+                  onPressed: _keepaliveCarregando ? null : _carregarKeepalive,
+                  icon: _keepaliveCarregando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: corStatus.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: corStatus.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    status?.rotulo ?? 'Carregando',
+                    style: TextStyle(
+                      color: corStatus,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(
+                  resumo,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cores.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _keepaliveErro ?? detalhe,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: _keepaliveErro != null
+                    ? Colors.red
+                    : cores.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: (_keepalivePingando || _keepaliveCarregando)
+                    ? null
+                    : _pingKeepalive,
+                icon: _keepalivePingando
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.bolt_rounded),
+                label: Text(
+                  _keepalivePingando ? 'Enviando...' : 'Enviar keepalive agora',
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Cria um registro simples no banco (sem dados sens?veis) s? para registrar atividade.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: cores.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

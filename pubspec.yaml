@@ -1,7 +1,7 @@
 ﻿name: producao_calcados
 description: App de controle de produÃ§Ã£o para fÃ¡brica de calÃ§ados com injetoras.
 publish_to: 'none'
-version: 1.10.3+39
+version: 1.10.4+40
 
 environment:
   sdk: '>=3.12.0 <4.0.0'

@@ -949,12 +949,18 @@ class SyncService {
       if (erro.code == '42703' || erro.code == 'PGRST204') {
         // O Supabase ainda não tem `usuario_id`: envia sem o autor.
         dadosParaNuvem.remove('usuario_id');
-        await inserir();
-      } else if (erro.code == '23505') {
+        try {
+          await inserir();
+        } on PostgrestException catch (erro2) {
+          if (erro2.code == '23505' || _ehDuplicataHistorico(erro2)) {
+            // Já existe na nuvem: pode ser ignorado.
+          } else {
+            rethrow;
+          }
+        }
+      } else if (erro.code == '23505' || _ehDuplicataHistorico(erro)) {
         // O registro já existe na nuvem (reenvio após timeout/falha local).
         // Histórico é append-only, então o duplicado pode ser ignorado.
-      } else if (_ehDuplicataHistorico(erro)) {
-        // Defesa extra: alguns clientes/versões reportam o conflito de outra forma.
       } else {
         rethrow;
       }

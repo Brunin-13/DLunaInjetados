@@ -12,6 +12,24 @@ class PatchNotesScreen extends StatelessWidget {
 
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
+      versao: '1.10.4',
+      build: 40,
+      data: '23/12/2026',
+      secoes: [
+        SecaoNovidades(CategoriaNovidade.implementado, [
+          '?rea Admin: bot?o de keepalive manual do banco (somente administrador), que registra atividade no Supabase para ajudar a evitar pausa por inatividade.',
+          '?rea Admin: painel de status do banco com ?ltimo ping manual, total de registros e estimativa de dias restantes da janela de inatividade.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.arrumado, [
+          'Sincroniza??o: refor?o no tratamento de reenvio duplicado do hist?rico quando o erro vem em formato diferente.',
+        ]),
+        SecaoNovidades(CategoriaNovidade.ajustado, [
+          'Seguran?a/dados: nova migration com valida??es no banco (CHECK) para valores num?ricos inv?lidos e limites de texto em observa??es, sem quebrar dados antigos.',
+          'Supabase: migration nova com tabela/fun??es RPC de keepalive administrativo protegidas para admin.',
+        ]),
+      ],
+    ),
+    VersaoNotas(
       versao: '1.10.3',
       build: 39,
       data: '21/12/2026',
