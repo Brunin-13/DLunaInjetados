@@ -13,7 +13,7 @@ class PatchNotesScreen extends StatelessWidget {
   static const List<VersaoNotas> versoes = [
     VersaoNotas(
       versao: '1.10.4',
-      build: 40,
+      build: 41,
       data: '23/12/2026',
       secoes: [
         SecaoNovidades(CategoriaNovidade.implementado, [
